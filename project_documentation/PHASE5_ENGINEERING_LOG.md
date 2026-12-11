@@ -442,8 +442,8 @@ inode and reports the name the build scripts use.
 
 `make-bootable.sh` reuses drivers already extracted to `image-apply/output/virtio-drivers/`. All 32 files there
 are from 0.1.285. Changing only the pin would produce Server builds with viostor and netkvm from the old
-release and vioscsi from the new one, with no error. **Clear that directory in the same change.** A comment next
-to the pin in `common.sh` says so.
+release and vioscsi from the new one, with no error. At the time, the advice was to clear that directory by hand.
+**Resolved the same day: see "Follow-up: extracted files are tied to their source ISO" below.**
 
 Comparing the INFs of both releases for `2k19`, `2k22`, `2k25` and `w11`, ignoring copyright and `DriverVer` lines:
 
@@ -491,3 +491,154 @@ cost of 1.6 s rather than 0.4 s for all ISOs.
   missed Windows 11, because that cleanup is in a different sibling script.
 - **Finding a destructive line does not show when it runs.** Trace its guards, or run it in a sandbox, before
   describing the risk.
+
+---
+
+# Follow-up: extracted files are tied to their source ISO (2026-12-11)
+
+## Origin
+
+A design review of the sibling's cache handling (its `HANDOFF_ISO_CACHE_SAFETY.md`) raised five findings. Each was
+checked against this project:
+
+| Finding | Here |
+|---|---|
+| A checksum pin is bypassed for cached media | Not applicable: there is no checksum pin. Paths are fixed |
+| Media is chosen by file date | Not applicable: paths are fixed |
+| Shared media is overwritten by a same-named download | Not applicable: builds never write to the shared cache |
+| Derived files have fixed names and do not track their source | **Applies** to files extracted from the ISOs |
+| Incomplete files are accepted as complete | **Applies** to the same files |
+
+## Problem
+
+Three places reused extracted files only because they existed:
+
+| Script | Reused | Effect of changing the ISO |
+|---|---|---|
+| `apply-image.sh` | `wim-cache/<os>/install.wim` | The old Windows image was applied |
+| `make-bootable.sh` | `virtio-drivers/<os>/` | Old viostor and netkvm, with vioscsi from the new release |
+| `build-iso-noprompt.sh` | `extracted/` and `win11-noprompt.iso` | The old Windows 11 image was installed |
+
+Windows 11 had a further gap: `create windows11` never ran `build-iso-noprompt.sh`, only checked that its output
+existed. Changing the pin would have had no effect even if that script had been correct.
+
+A sandbox run also showed that an `install.wim` left by an interrupted extraction was used by the next build.
+
+**No build is known to have been affected.** The cached image for all four OSes, the image inside the patched
+Windows 11 ISO, and all 32 driver files were identical to the contents of the current ISOs.
+
+**Correction:** this log and earlier advice treated "run a build" as the test of the pinned ISOs. Because of this
+reuse, a Server build would not have read the pinned Windows ISO at all.
+
+## Fix
+
+`extract_cached` in `lib/common.sh` is now used by all three scripts:
+
+- It hashes the source ISO and compares that with the hash stored beside the extracted files. Hashing takes 0.5 to 5
+  seconds per ISO on this host, so names, sizes and dates are not used as substitutes.
+- It extracts into a `.partial` directory, stamps it, and then renames it. A directory with a matching stamp is
+  therefore complete.
+- `require_files` checks that each expected file arrived, because `7z` exits 0 when a requested file is not in the
+  archive.
+
+`build-iso-noprompt.sh` gives its output ISO the same treatment, and `windows11-setup-install.sh` now runs it on every
+build. `inject-virtio-spice.sh` also reused a small per-build ISO if it existed. It is now always rebuilt.
+
+Files extracted before this change have no stamp, so **each is extracted once more on its next use**. That was preferred
+to adopting them by hand, and makes the next build a real test of the pinned media.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| New tests, with stand-ins for `7z`, `xorriso` and `sudo` | 8 pass; all 8 fail against the previous scripts |
+| Full suite | 128 passed |
+| Real ISOs and tools, in a scratch copy: Server 2022 image and all four driver sets | Identical to the existing files |
+| The same: patched Windows 11 ISO | Same size, file list and boot entries as the existing one; 22 s to build, 4 s to reuse |
+| Shared ISO cache | Unchanged |
+
+**Full build:** `windows-pipeline create server2022` then completed in about 22 minutes
+(`win2022prod-20261211-1019-ea300c54`). It re-extracted the Windows image and drivers, and both stamps match the
+pinned ISOs. The VM was registered and started, and `windows-pipeline verify` passed for WinRM, OS, hostname, IIS
+(HTTP 200), disk, NIC, display and the five tools installed. This is also the first build to read media from
+`pinned/`. Two checks failed, neither caused by this change:
+
+- `datadog-agent`: left out on purpose, because no `DD_API_KEY` was set.
+- `vdservice_running`: an older fault, recorded in the next section.
+
+## Not verified
+
+- No Server 2019, Server 2025 or Windows 11 build has been run since this change. The Servers share the code tested
+  above. Windows 11 uses `build-iso-noprompt.sh`, which was run with real media but not followed by an install.
+- `image-apply/experiments/build-iso-noprompt-server2025.sh` has the old reuse pattern and was left alone. It is not
+  part of any build.
+
+---
+
+# Open finding: the SPICE agent does not stay running (2026-12-11)
+
+**Status: diagnosed, not fixed. To be taken up in a later session.**
+
+## Symptom
+
+`windows-pipeline verify` reports `vdservice -> Stopped`, although the build reported "vdservice Running - all
+confirmed". Seen on:
+
+| VM | When |
+|---|---|
+| `win2022prod-20261211-1019-ea300c54` (Server 2022) | 2026-12-11, minutes after being built |
+| `win2025app` (Server 2025) | 2026-10-05, in its saved verify result |
+
+Features that depend on the agent, such as clipboard sharing and automatic screen resizing, should not work. Disk,
+network, display and remote access are unaffected.
+
+## Diagnosis (from the Server 2022 VM)
+
+1. The virtio-serial device (`VEN_1AF4&DEV_1043`), which carries the agent's channel, has **no driver**: problem code
+   28. The balloon device (`DEV_1045`) has the same problem.
+2. With no channel, the agent process exits. `vdservice.log` shows about ten restarts, three seconds apart, then
+   "Agent restarted too many times" and a normal stop. It takes about 35 seconds.
+3. `setupapi.dev.log` shows why the driver is missing. `spice-guest-tools` tried to install its own copy, and Windows
+   refused it:
+
+   ```
+   Failed to import driver packages under '...\drivers\vioserial\2k16\amd64\vioser.inf'. Error = 0xe0000242
+   The publisher of an Authenticode(tm) signed catalog has not yet been established as trusted.
+   ```
+
+**Root cause:** the driver's signature is valid, but its publisher (Red Hat, Inc.) is not in the machine's trusted
+publishers. Windows would normally ask the user, and a silent install cannot. The installer still reports success.
+Its Balloon, viostor, vioscsi, NetKVM and viorng drivers were refused in the same way. Storage, network and display
+work because the pipeline installs those drivers itself.
+
+## Why the build does not catch it
+
+`inject-virtio-spice.sh` starts `vdservice` if it is stopped, waits three seconds and checks it. The service always
+looks healthy for about 35 seconds before giving up, so **this check passes whether or not the agent works**. The
+script's comment calls the stopped service a harmless start-order race. On this evidence that explanation is wrong, or
+at least incomplete. Earlier "vdservice Running" results in these logs, including the one for `win2025app` in E4,
+should not be taken as proof that the agent worked.
+
+## Not caused by the extracted-files change
+
+The SPICE delivery ISO holds the same installer, byte for byte, as in the August and September builds. The
+installation and check steps were not changed, and `win2025app` shows the same symptom from before this work.
+
+## Suggested fix (untested)
+
+1. Install `vioser` from the pinned virtio-win ISO in Stage 1, with live verification, as is already done for
+   `vioscsi`. `vioserial/{2k19,2k22,2k25,w11}/amd64/` all exist in 0.1.285. Stage 1 has to present a virtio-serial
+   device with the same topology as Stage 2 (Finding 3A-3).
+2. Replace the three-second check. Require the virtio-serial device to be `OK`, and the service to be still running
+   after at least 60 seconds without having been restarted by the script.
+3. Correct the "start-order race" comment.
+
+Adding Red Hat's certificate to the trusted publishers is an alternative. It is less attractive, because it would also
+let the installer add its older 0.1.141 storage and network drivers beside the pinned ones.
+
+## To check in that session
+
+- Server 2019 and Windows 11 were not examined. Both use the same installer and the same check.
+- Whether the refused `viorng` and Balloon drivers matter. Nothing in this project is known to need them.
+- The length limit on WinRM commands (`assert_winrm_ps_budget`) when extending the Stage 2 check.
+- That clipboard and resizing really work in `virt-viewer`, not only that the service is running.

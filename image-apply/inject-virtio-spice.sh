@@ -110,12 +110,11 @@ mkdir -p "$WORK_DIR"
 # Small delivery ISO for spice-guest-tools, matching this project's existing pattern of
 # delivering files to a guest via a mounted ISO rather than WinRM file transfer.
 SPICE_TOOLS_ISO="${WORK_DIR}/spice-tools.iso"
-if [[ ! -f "$SPICE_TOOLS_ISO" ]]; then
-  SPICE_SRC_DIR="${WORK_DIR}/spice-tools-src"
-  mkdir -p "$SPICE_SRC_DIR"
-  cp "$SPICE_TOOLS_EXE" "$SPICE_SRC_DIR/"
-  mkisofs -quiet -o "$SPICE_TOOLS_ISO" -J -r -V "SPICETOOLS" "$SPICE_SRC_DIR"
-fi
+# Always rebuilt (10MB, about a second), so a retry never reuses an incomplete or outdated one.
+SPICE_SRC_DIR="${WORK_DIR}/spice-tools-src"
+mkdir -p "$SPICE_SRC_DIR"
+cp "$SPICE_TOOLS_EXE" "$SPICE_SRC_DIR/"
+mkisofs -quiet -o "$SPICE_TOOLS_ISO" -J -r -V "SPICETOOLS" "$SPICE_SRC_DIR"
 
 OVMF_VARS_RUN="${WORK_DIR}/OVMF_VARS.fd"
 cp /usr/share/OVMF/OVMF_VARS_4M.fd "$OVMF_VARS_RUN"

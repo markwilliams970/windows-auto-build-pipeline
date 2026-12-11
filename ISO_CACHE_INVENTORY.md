@@ -55,8 +55,9 @@ Because the two names share one file, editing it in place would change both; nei
 
 Not pinned: the Server 2019 ISO and the SPICE installer. The sibling has no code that deletes either.
 
-**Before moving to a newer virtio-win release**, clear `image-apply/output/virtio-drivers/`. `make-bootable.sh`
-reuses drivers already extracted there, so a build would otherwise mix two releases.
+**Changing to a newer ISO:** update its path in `image-apply/lib/common.sh`. Files extracted from the old one
+(Windows images, drivers, the patched Windows 11 ISO) are replaced automatically on the next build. Nothing has to
+be cleared by hand. The new media still needs its own test build.
 
 The top-level `virtio-win-0.1.302.iso` belongs to the sibling project. It was unreadable by normal users
 (owner `libvirt-qemu`, mode 0600) until its mode was changed to 0644 on 2026-12-11.

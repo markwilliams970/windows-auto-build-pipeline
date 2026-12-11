@@ -25,8 +25,6 @@ ISO_CACHE_DIR="${ISO_CACHE_DIR:-${REPO_ROOT}/../iso_cache}"
 # currency-check convention (CLAUDE.md's "Relationship to ../windows-server-vm-automation/").
 # In pinned/, not the cache's top level: the sibling project's build.sh deletes every top-level
 # virtio-win-*.iso when it downloads a newer release, which removed this file on 2026-09-05.
-# When bumping the version, also clear image-apply/output/virtio-drivers/ - make-bootable.sh
-# reuses drivers already extracted there and would silently mix two releases.
 VIRTIO_WIN_ISO="${VIRTIO_WIN_ISO:-${ISO_CACHE_DIR}/pinned/virtio-win-0.1.285.iso}"
 
 # All but Server 2019 are read from pinned/, because the sibling's scripts can delete their top-level
@@ -90,3 +88,37 @@ validate_os() {
 }
 
 log() { echo "==> $*"; }
+
+iso_sha256() { sha256sum -- "$1" | cut -d' ' -f1; }
+
+# extract_cached <source-iso> <dest-dir> <extract-function>
+# Makes <dest-dir> hold files extracted from exactly this ISO, reusing it when it already does.
+# The ISO is identified by hashing its contents (a few seconds): reusing files merely because they
+# exist meant a changed ISO was silently ignored, and an interrupted extraction was accepted as
+# complete. <extract-function> is called with a temporary directory to fill. That directory only
+# takes the real name once it is complete and stamped, so <dest-dir> is never partly written.
+# Call this as a plain command, never in an `if` or with `||`: bash would then ignore `set -e`
+# inside <extract-function>.
+extract_cached() {
+  local iso="$1" dest="$2" extract="$3" sha
+  sha="$(iso_sha256 "$iso")"
+  if [[ -f "${dest}/.source-sha256" && "$(<"${dest}/.source-sha256")" == "$sha" ]]; then
+    log "Reusing ${dest} (extracted from this exact ISO)"
+    return 0
+  fi
+  log "Extracting into ${dest} from ${iso} (this can take a few minutes)"
+  rm -rf "${dest}.partial"
+  mkdir -p "${dest}.partial"
+  "$extract" "${dest}.partial"
+  echo "$sha" > "${dest}.partial/.source-sha256"
+  rm -rf "$dest"
+  mv "${dest}.partial" "$dest"
+}
+
+# 7z exits 0 when a requested file is not in the archive, so check for each one.
+require_files() {
+  local f
+  for f in "$@"; do
+    [[ -s "$f" ]] || { echo "ERROR: expected file was not extracted: $f" >&2; exit 1; }
+  done
+}

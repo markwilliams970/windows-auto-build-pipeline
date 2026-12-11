@@ -113,19 +113,24 @@ log "bcdboot confirmed: $(cat "$BCDBOOT_LOG")"
 
 log "Extracting driver files for ${OS} (subfolder ${DRIVER_SUBFOLDER}) from virtio-win ISO"
 DRIVER_CACHE_DIR="${REPO_ROOT}/image-apply/output/virtio-drivers/${DRIVER_SUBFOLDER}"
-# Checked via netkvmp.exe specifically, not just the directory's existence - an earlier
-# version of this script only extracted netkvm.inf/.sys/.cat, which pnputil's live
-# /add-driver step (apply-unattend.sh's FirstLogonCommands) then failed against with
-# "The system cannot find the file specified": netkvm.inf's own [SourceDisksFiles]
-# section requires netkvmp.exe (its NDIS performance-filter helper) to be staged
-# alongside the .inf, confirmed by reading the .inf directly rather than assuming
-# .inf/.sys/.cat is the complete package (viostor's DriverDatabase-only use never needed
+# netkvmp.exe is required, not optional - an earlier version of this script only extracted
+# netkvm.inf/.sys/.cat, which pnputil's live /add-driver step (apply-unattend.sh's
+# FirstLogonCommands) then failed against with "The system cannot find the file specified":
+# netkvm.inf's own [SourceDisksFiles] section requires netkvmp.exe (its NDIS performance-filter
+# helper) to be staged alongside the .inf, confirmed by reading the .inf directly rather than
+# assuming .inf/.sys/.cat is the complete package (viostor's DriverDatabase-only use never needed
 # this, which is how the gap went unnoticed until a real live-boot test hit it).
-if [[ ! -f "${DRIVER_CACHE_DIR}/netkvm/netkvmp.exe" ]]; then
-  mkdir -p "$DRIVER_CACHE_DIR"
-  7z e -y -o"${DRIVER_CACHE_DIR}/viostor" "$VIRTIO_WIN_ISO" "viostor/${DRIVER_SUBFOLDER}/amd64/viostor.inf" "viostor/${DRIVER_SUBFOLDER}/amd64/viostor.sys" "viostor/${DRIVER_SUBFOLDER}/amd64/viostor.cat"
-  7z e -y -o"${DRIVER_CACHE_DIR}/netkvm" "$VIRTIO_WIN_ISO" "NetKVM/${DRIVER_SUBFOLDER}/amd64/netkvm.inf" "NetKVM/${DRIVER_SUBFOLDER}/amd64/netkvm.sys" "NetKVM/${DRIVER_SUBFOLDER}/amd64/netkvm.cat" "NetKVM/${DRIVER_SUBFOLDER}/amd64/netkvmp.exe" "NetKVM/${DRIVER_SUBFOLDER}/amd64/netkvmco.exe"
-fi
+extract_drivers() {
+  local dir="$1" src f
+  src="viostor/${DRIVER_SUBFOLDER}/amd64"
+  7z e -y -o"${dir}/viostor" "$VIRTIO_WIN_ISO" "${src}/viostor.inf" "${src}/viostor.sys" "${src}/viostor.cat"
+  src="NetKVM/${DRIVER_SUBFOLDER}/amd64"
+  7z e -y -o"${dir}/netkvm" "$VIRTIO_WIN_ISO" "${src}/netkvm.inf" "${src}/netkvm.sys" "${src}/netkvm.cat" "${src}/netkvmp.exe" "${src}/netkvmco.exe"
+  for f in viostor/viostor.{inf,sys,cat} netkvm/netkvm.{inf,sys,cat} netkvm/netkvm{p,co}.exe; do
+    require_files "${dir}/${f}"
+  done
+}
+extract_cached "$VIRTIO_WIN_ISO" "$DRIVER_CACHE_DIR" extract_drivers
 
 # Unmounted before the driver-file overwrite, deliberately - see project_documentation/PHASE3_ENGINEERING_LOG.md's
 # "Update 5" finding (2026-08-24). Writing viostor.sys/netkvm.sys through this ntfs-3g uid=/gid=

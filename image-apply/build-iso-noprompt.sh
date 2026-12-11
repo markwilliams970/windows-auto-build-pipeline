@@ -12,9 +12,10 @@
 # exact mechanism. Server 2022/2025 remain fully banned from Setup.exe, no exception -
 # this script refuses to run against anything but windows11 (see validate below).
 #
-# Idempotent: if a previously-built, previously-verified ISO already exists at the
-# output path, this script skips straight to re-verifying it and exits - a rebuild
-# only happens when the output is missing or fails verification.
+# Idempotent: an ISO already at the output path is reused if it was built from the exact
+# Windows 11 ISO currently configured (recorded by SHA-256 in <output>.source-sha256)
+# and passes verification. Otherwise it is rebuilt. windows11-setup-install.sh runs this
+# on every build, so changing the source ISO takes effect without a manual step.
 #
 # Usage: build-iso-noprompt.sh [output-iso-path]
 #   (output-iso-path defaults to image-apply/output/iso-noprompt/win11-noprompt.iso,
@@ -47,22 +48,18 @@ verify_iso() {
   return 0
 }
 
-if verify_iso "$OUT_ISO"; then
-  log "Reusing already-built, verified ${OUT_ISO}"
+SRC_SHA="$(iso_sha256 "$SRC_ISO")"
+STAMP="${OUT_ISO}.source-sha256"
+if [[ -f "$STAMP" && "$(<"$STAMP")" == "$SRC_SHA" ]] && verify_iso "$OUT_ISO"; then
+  log "Reusing verified ${OUT_ISO} (built from this exact source ISO)"
   exit 0
 fi
 
 log "Building _noprompt-patched Windows 11 ISO -> ${OUT_ISO}"
 mkdir -p "$OUT_DIR"
 
-if [[ ! -d "$EXTRACT_DIR" ]] || [[ -z "$(ls -A "$EXTRACT_DIR" 2>/dev/null)" ]]; then
-  log "Extracting ${SRC_ISO} (~6-7GB, this can take a few minutes)"
-  rm -rf "$EXTRACT_DIR"
-  mkdir -p "$EXTRACT_DIR"
-  7z x -y -o"$EXTRACT_DIR" "$SRC_ISO" >/dev/null
-else
-  log "Reusing already-extracted ${EXTRACT_DIR}"
-fi
+extract_all() { 7z x -y -o"$1" "$SRC_ISO" >/dev/null; }
+extract_cached "$SRC_ISO" "$EXTRACT_DIR" extract_all
 
 BOOT_DIR="${EXTRACT_DIR}/efi/microsoft/boot"
 for f in efisys.bin efisys_noprompt.bin cdboot.efi cdboot_noprompt.efi; do
@@ -75,7 +72,9 @@ cp "${BOOT_DIR}/efisys_noprompt.bin" "${BOOT_DIR}/efisys.bin"
 cp "${BOOT_DIR}/cdboot_noprompt.efi" "${BOOT_DIR}/cdboot.efi"
 
 log "Rebuilding ISO via xorriso (dual boot catalog: BIOS + UEFI)"
-rm -f "$OUT_ISO"
+# Built under a temporary name. The old stamp goes first and the new one is written last, so an
+# interruption at any point leads to a rebuild, never to reuse of a wrong or partial ISO.
+rm -f "${OUT_ISO}.partial"
 xorriso -as mkisofs \
   -iso-level 3 \
   -volid "WINSETUP" \
@@ -88,9 +87,13 @@ xorriso -as mkisofs \
     -e efi/microsoft/boot/efisys.bin \
     -no-emul-boot \
   -isohybrid-gpt-basdat \
-  -o "$OUT_ISO" \
+  -m .source-sha256 \
+  -o "${OUT_ISO}.partial" \
   "$EXTRACT_DIR" \
   >/dev/null
 
-verify_iso "$OUT_ISO" || { echo "ERROR: rebuilt ISO at $OUT_ISO failed verification" >&2; exit 1; }
+verify_iso "${OUT_ISO}.partial" || { echo "ERROR: rebuilt ISO at ${OUT_ISO}.partial failed verification" >&2; exit 1; }
+rm -f "$STAMP"
+mv "${OUT_ISO}.partial" "$OUT_ISO"
+echo "$SRC_SHA" > "$STAMP"
 log "build-iso-noprompt.sh complete and verified: ${OUT_ISO}"

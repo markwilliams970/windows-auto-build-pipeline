@@ -67,7 +67,8 @@ W11_WINRM_RETRY_SEC="${W11_WINRM_RETRY_SEC:-15}"         # gap between WinRM aut
 W11_ADMIN_PASSWORD="${W11_ADMIN_PASSWORD:-TestP@ssw0rd123}"
 
 NOPROMPT_ISO="${REPO_ROOT}/image-apply/output/iso-noprompt/win11-noprompt.iso"
-[[ -f "$NOPROMPT_ISO" ]] || { echo "ERROR: $NOPROMPT_ISO not found - run build-iso-noprompt.sh first" >&2; exit 1; }
+# Reuses the existing ISO when it was built from the current Windows 11 ISO; rebuilds it otherwise.
+"${SCRIPT_DIR}/build-iso-noprompt.sh" "$NOPROMPT_ISO"
 
 TEMPLATE="${REPO_ROOT}/image-apply/autounattend-windows11-phase33.xml"
 [[ -f "$TEMPLATE" ]] || { echo "ERROR: answer file template not found at $TEMPLATE" >&2; exit 1; }

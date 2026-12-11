@@ -42,13 +42,11 @@ WIM_INDEX="$(os_wim_index "$OS")"
 WIM_CACHE_DIR="${REPO_ROOT}/image-apply/output/wim-cache/${OS}"
 INSTALL_WIM="${WIM_CACHE_DIR}/install.wim"
 
-if [[ -f "$INSTALL_WIM" ]]; then
-  log "Reusing already-extracted ${INSTALL_WIM}"
-else
-  log "Extracting install.wim from ${WIN_ISO} (this can take a few minutes, ~7GB)"
-  mkdir -p "$WIM_CACHE_DIR"
-  7z e -y -o"$WIM_CACHE_DIR" "$WIN_ISO" sources/install.wim
-fi
+extract_wim() {
+  7z e -y -o"$1" "$WIN_ISO" sources/install.wim
+  require_files "$1/install.wim"
+}
+extract_cached "$WIN_ISO" "$WIM_CACHE_DIR" extract_wim
 
 log "Attaching ${TARGET_QCOW2}"
 sudo modprobe nbd max_part=8
