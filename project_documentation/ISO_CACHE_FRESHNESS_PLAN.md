@@ -49,6 +49,7 @@ Fresh SHA-256 runs matched the sidecars for every file except VirtIO, which coul
   ownership is the likely cause, not confirmed.
 - **P3 — The sibling's Server ISO path has the same delete-and-replace behaviour**
   (`build.sh:165`), so a sibling build can also remove an ISO this project pins by filename.
+  *Overstated; see the correction at the end of section 12.*
 - **P4 — `ISO_CACHE_INVENTORY.md` is out of date or wrong in five places:**
   1. It lists VirtIO 0.1.285; the cache holds 0.1.302. `derived/2025-noprompt.iso` is not listed.
   2. It says the Windows 11 fwlink "has already moved on". It had not: the cached WIM is
@@ -467,6 +468,12 @@ links in `pinned/`, and `common.sh` reads them there. The sibling still needs it
 moving the files would have made it download about 20 GB again. The 2025 file was mode 0600 and is now 0644, so
 that libvirt taking ownership could not make it unreadable, as happened to VirtIO 0.1.302. The checker now
 reports hard-linked names as one file.
+
+**Corrected 2026-12-11:** "the same exposure" is right for Windows 11 but overstated for the Server ISOs. Running
+the sibling's own functions against throwaway files showed that a changed Server 2022 ISO is rejected by a
+pinned checksum *before* anything is deleted, and that Server 2025 is never checked upstream. Line 165 still
+deletes either one in narrower cases, such as a missing sidecar, so the pins stay. Details and a proposed fix are
+in the sibling's `HANDOFF_ISO_CACHE_SAFETY.md`.
 
 ---
 

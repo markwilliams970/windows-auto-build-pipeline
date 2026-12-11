@@ -37,8 +37,10 @@ publishes in the matching RPM's header.
 
 ## Media this project pins in `pinned/`
 
-The sibling project's build scripts delete and replace top-level ISOs when they find newer ones. Media in
-`pinned/` is out of their reach, and `image-apply/lib/common.sh` reads these from there:
+The sibling project's build scripts can delete top-level ISOs. For VirtIO and Windows 11 they do so whenever
+the vendor's file changes. For Server 2022 and 2025 it takes something less usual, such as a missing sidecar or
+a changed checksum pin. Media in `pinned/` is out of their reach, and `image-apply/lib/common.sh` reads these
+from there:
 
 | File in `pinned/` | How it is stored |
 |---|---|

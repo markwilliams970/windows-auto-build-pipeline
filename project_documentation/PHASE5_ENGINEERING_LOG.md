@@ -405,10 +405,21 @@ own test builds. The sibling repository was out of scope.
 placed in `iso_cache/pinned/` with sidecars, and `VIRTIO_WIN_ISO` now points there. The sibling's patterns match
 only the top level. 0.1.302 stays where it is for the sibling, and is now mode 0644.
 
-## Problem 4: the Windows ISOs had the same exposure
+## Problem 4: the Windows ISOs could be deleted too
 
-The sibling deletes superseded Windows ISOs the same way: `build.sh:165` for Server 2022 and 2025, and
-`build-windows11.sh:97` for Windows 11. Nothing had been lost yet.
+The sibling has the same `rm -f` for Windows ISOs: `build.sh:165` for Server 2022 and 2025, and
+`build-windows11.sh:97` for Windows 11. Nothing had been lost yet. How easily each is reached differs:
+
+| ISO | When Microsoft changes the file | Other ways to reach the delete |
+|---|---|---|
+| Windows 11 | Old ISO deleted | A missing sidecar |
+| Server 2022 | Download rejected by the pinned checksum first; old ISO kept | A missing sidecar, or a changed checksum pin |
+| Server 2025 | Nothing: its checksum is `none`, so upstream is never checked | A missing sidecar |
+
+**Correction:** this entry first said all three were deleted "the same way" as VirtIO. That came from reading the
+`rm` lines without the checks that guard them. Running the sibling's own functions in a scratch directory, with a
+fake upstream, showed the difference. The pins remain worthwhile. The sibling-side faults found on the way, with
+a tested patch, are in its `HANDOFF_ISO_CACHE_SAFETY.md`.
 
 **Fix (`01c1942`):** all three are now read from `pinned/`, as **hard links** to the top-level files.
 
@@ -478,3 +489,5 @@ cost of 1.6 s rather than 0.4 s for all ISOs.
   calling something a risk.
 - **When one path is exposed, search for the whole pattern.** The first analysis named the Server ISOs and
   missed Windows 11, because that cleanup is in a different sibling script.
+- **Finding a destructive line does not show when it runs.** Trace its guards, or run it in a sandbox, before
+  describing the risk.

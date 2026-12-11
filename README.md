@@ -560,8 +560,8 @@ Read this before relying on this pipeline for anything beyond disposable lab use
 - **SPICE/QXL driver delivery uses a rolling "latest" installer** from `spice-space.org`. It is currently
   the same file as versioned release 0.141 and has not changed since January 2018.
   `windows-pipeline check-iso-cache` reports if it ever does.
-- **The shared media cache can change underneath this project.** The sibling project's `build.sh`
-  deletes and replaces top-level ISOs when it finds newer ones. The VirtIO, Server 2022, Server
+- **The shared media cache can change underneath this project.** The sibling project's build
+  scripts can delete top-level ISOs, mainly VirtIO and Windows 11 when newer ones appear. The VirtIO, Server 2022, Server
   2025 and Windows 11 ISOs this project needs are therefore read from `iso_cache/pinned/`, which the
   sibling does not touch. It has no code that deletes the Server 2019 ISO or the SPICE installer.
   `windows-pipeline check-iso-cache` reports a missing pipeline file.

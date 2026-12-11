@@ -29,10 +29,11 @@ ISO_CACHE_DIR="${ISO_CACHE_DIR:-${REPO_ROOT}/../iso_cache}"
 # reuses drivers already extracted there and would silently mix two releases.
 VIRTIO_WIN_ISO="${VIRTIO_WIN_ISO:-${ISO_CACHE_DIR}/pinned/virtio-win-0.1.285.iso}"
 
-# All but Server 2019 are read from pinned/, for the same reason as VIRTIO_WIN_ISO above: the
-# sibling's build.sh/build-windows11.sh delete their top-level copies when Microsoft publishes newer
-# media. The pinned names are hard links to the same files, so they take no extra space and outlive
-# that deletion. The sibling has no Server 2019 build, so nothing deletes that one.
+# All but Server 2019 are read from pinned/, because the sibling's scripts can delete their top-level
+# copies: Windows 11 whenever Microsoft changes the file behind its link, Server 2022/2025 only in
+# narrower cases (such as a missing sidecar or a changed checksum pin). The pinned names are hard
+# links to the same files, so they take no extra space and outlive that deletion. The sibling has no
+# Server 2019 build, so nothing deletes that one.
 os_win_iso() {
   case "$1" in
     server2019) echo "${ISO_CACHE_DIR}/2019-17763.3650.221105-1748.rs5_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso" ;;
