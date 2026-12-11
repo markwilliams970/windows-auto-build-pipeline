@@ -328,3 +328,153 @@ direct evidence rather than patched around, consistent with this project's own s
 discipline. `build.sh` and `register-vm.sh` are retired with a confirmed-empty dependent surface.
 `windows-pipeline` is now the project's single entry point for its full lifecycle: apply an image,
 boot it, register it, start/stop it, verify it's healthy, and tear it down completely.
+
+---
+
+# Post-Phase-5 addition: `check-iso-cache` and pinned install media (2026-12-11)
+
+Commits `774cb91`, `6338b8f`, `01c1942`. Design, source-by-source research and options considered are in
+`ISO_CACHE_FRESHNESS_PLAN.md`; usage, status meanings and exit codes are in `README.md`. This entry records
+what was found, what was changed and why, and what is still unproven.
+
+## Summary
+
+- Added an eighth command, `windows-pipeline check-iso-cache`: a read-only report on whether cached
+  install media is intact, still what the vendor offers, and present where the build scripts look.
+- Working out its first report by hand exposed a real fault: the VirtIO ISO that `common.sh` pins had been
+  gone from the shared cache since 2026-09-05. Every default `create` would have failed, for all four OSes.
+- Moved the media this project depends on out of reach of what deleted it.
+- **No build has been run against the new paths.** See "Not verified" below.
+
+## Problem 1: the recorded download link cannot show that media is current
+
+**Assumption going in:** follow each cached ISO's recorded `fwlink` and compare the ETag. Unchanged means
+current. The sibling project's `build.sh` works this way.
+
+**What the evidence showed:** the link recorded for Windows 11 (`2334167`) still returns the cached 25H2 file
+with an unchanged ETag, yet Microsoft has released 26H2. It did so under a *new* link (`2382600`) and left the
+old one in place. An ETag check on the recorded link would report "unchanged" indefinitely.
+
+**Root cause:** for this media the link identifies one release, not "the latest". What moves is the Evaluation
+Center download page. `README.md` and `ISO_CACHE_INVENTORY.md` had this backwards, saying the Windows 11 link
+had moved on; both are corrected.
+
+**Design consequence:** the checker starts from the download page, finds the link offered now, and compares
+that with the cached file. Related traps, each covered by a test:
+
+| Trap | Handling |
+|---|---|
+| An unknown `fwlink` ID returns HTTP 200 and a Bing page | The final host, content type and filename must all match the expected product |
+| Microsoft's ETag looks like a SHA-256 but is not the file's hash | Only ever compared with another ETag |
+| The virtio-win redirect downgrades to `http://` | Upgraded to HTTPS |
+| A server may ignore a range request and send a whole ISO | Response bodies are capped |
+
+## Problem 2: one status could hide another
+
+VirtIO had two unrelated faults at once (below) while its upstream state was fine. A single
+"current/outdated" answer would have lost at least one. The report therefore keeps four independent fields:
+`integrity`, `upstream_state`, `freshness` and `pipeline_ref`. Missing evidence gives `UNKNOWN`, never
+"current", and `CURRENT_VERIFIED` requires a hash computed in that run to equal the vendor's.
+
+The first implementation repeated the mistake at a smaller scale: its "Next" line suggested one action per
+artifact and so showed only one of the two VirtIO faults. It now lists every local fault.
+
+## Problem 3: the pinned VirtIO ISO was missing
+
+**Symptom:** `common.sh` pinned `virtio-win-0.1.285.iso`; the cache held only `virtio-win-0.1.302.iso`, which a
+normal user could not read.
+
+**Impact:** `make-bootable.sh` (the three Server builds) and `inject-virtio-spice.sh` (all four OSes) both exit
+if the file is missing. This was established by reading the scripts and resolving the path, not from a failed
+build. No disk image or state record dated after 2026-09-05 points to a build having hit it.
+
+**Root cause, missing file:** the sibling's `build.sh` (`download_virtio_iso`) runs
+`rm -f virtio-win-*.iso*` on the cache's top level after downloading a newer stable release. The 0.1.302 file
+was created on 2026-09-05 at 11:09, so that run removed 0.1.285. Each project is reasonable alone. The fault is
+in sharing: one treats the cache as "latest only" and the other pins an exact version in it.
+
+**Root cause, unreadable file:** the sibling downloads through `mktemp`, which creates files as mode 0600, and
+`mv` keeps that mode. The owner later became `libvirt-qemu`, most likely because libvirt took ownership when a
+VM had the ISO attached. That last step is inferred, not confirmed: the libvirt logs need root.
+
+**Options:** restore 0.1.285; move to 0.1.302; or change the sibling's cleanup. Restoring was chosen because it
+uses the same drivers as every confirmed build. Moving to 0.1.302 changes boot-critical drivers and needs its
+own test builds. The sibling repository was out of scope.
+
+**Fix (`6338b8f`):** a local copy of 0.1.285, whose SHA-256 equals the one in the vendor's RPM header, was
+placed in `iso_cache/pinned/` with sidecars, and `VIRTIO_WIN_ISO` now points there. The sibling's patterns match
+only the top level. 0.1.302 stays where it is for the sibling, and is now mode 0644.
+
+## Problem 4: the Windows ISOs had the same exposure
+
+The sibling deletes superseded Windows ISOs the same way: `build.sh:165` for Server 2022 and 2025, and
+`build-windows11.sh:97` for Windows 11. Nothing had been lost yet.
+
+**Fix (`01c1942`):** all three are now read from `pinned/`, as **hard links** to the top-level files.
+
+| Alternative | Why not |
+|---|---|
+| Move the files | The sibling would no longer find them and would download about 20 GB again |
+| Copy the files | Uses about 20 GB more disk for identical data |
+| Symbolic links | Would dangle as soon as the sibling deleted the target |
+
+Hard links are safe here because the sibling *replaces* files (`rm`, then `mv`) and never edits them in place;
+an in-place edit would change both names. They need both names on one filesystem, and a cache copied without
+`rsync -H` or `cp -a` stores the data twice. The Server 2025 and Windows 11 files were also set to 0644, so a
+change of owner cannot make them unreadable. Server 2019 and the SPICE installer are not pinned, because no
+sibling code deletes them.
+
+Two names for one file would have been listed and hashed twice, so the checker now groups files by device and
+inode and reports the name the build scripts use.
+
+## Hazard for a future virtio-win upgrade
+
+`make-bootable.sh` reuses drivers already extracted to `image-apply/output/virtio-drivers/`. All 32 files there
+are from 0.1.285. Changing only the pin would produce Server builds with viostor and netkvm from the old
+release and vioscsi from the new one, with no error. **Clear that directory in the same change.** A comment next
+to the pin in `common.sh` says so.
+
+Comparing the INFs of both releases for `2k19`, `2k22`, `2k25` and `w11`, ignoring copyright and `DriverVer` lines:
+
+| INF | Difference | Effect on `tools/gen-viostor-ddb-reg.py` |
+|---|---|---|
+| `viostor.inf`, `vioscsi.inf` | None | None |
+| `netkvm.inf` | A new `MergeableBuffers` adapter option; the service's `TextModeFlags` registry value is dropped; the RSS and RSC settings only move within the file | None: hardware IDs, start type and load-order group are the same, and the script never writes `TextModeFlags` |
+
+**Correction:** the plan first said the INF changes were the main upgrade risk, because that script hardcodes
+values taken from them. That was inferred from the files' hashes differing, before their contents were compared.
+It was wrong, and the plan is corrected. The driver binaries did change, so test builds are still required.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| Automated tests, offline with synthetic media (the repository's first) | 120 passed |
+| Eight key rules deliberately broken, one at a time (at `774cb91`) | Each made at least one test fail |
+| Two consecutive live runs (at `774cb91`) | Same conclusions; about 20 s and 1.9 MB each |
+| Cache before and after the checker ran | Same size, times, mode and owner for every file |
+| SHA-256 of all four files in `pinned/` | All match their sidecars |
+| Each OS's `viostor.sys` in the pinned ISO | Identical to the copy in the driver cache |
+| The sibling's delete step, run on a scratch set of links (Server 2022 and 2025) | Both pinned ISOs still found and readable |
+| Paths `common.sh` resolves for all four OSes and VirtIO | All exist and are readable |
+| Live report after the changes | Exit 3: updates available, no local faults |
+
+The first WIM scan used `mmap` and showed 695 MB of resident memory. A chunked read replaced it: 44 MB, at the
+cost of 1.6 s rather than 0.4 s for all ISOs.
+
+## Not verified
+
+- **No `create` has been run since these changes.** The evidence covers paths, hashes and driver files, not a
+  booted VM. The next build of each OS is the real test.
+- The failure paths and the `MANUAL_CHECK_REQUIRED` and `UPSTREAM_CHANGED_UNCONFIRMED` results have not
+  occurred against live sources. Tests cover them.
+- Windows 11 26H2 and virtio-win 0.1.302 are reported as available. Neither has been tried with this pipeline.
+
+## Lessons
+
+- **"Unchanged" and "current" are different claims.** A validator proves the first only.
+- **A pinned version needs storage that honours the pin.** A filename in a shared "latest only" cache does not.
+- **A differing hash shows that a file changed, not that the change matters.** Compare contents before
+  calling something a risk.
+- **When one path is exposed, search for the whole pattern.** The first analysis named the Server ISOs and
+  missed Windows 11, because that cleanup is in a different sibling script.

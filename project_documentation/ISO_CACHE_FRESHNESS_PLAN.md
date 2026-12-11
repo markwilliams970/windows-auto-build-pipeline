@@ -3,7 +3,8 @@
 Status: **Implemented and validated live, 2026-12-11.** Design approved the same day: Option C and the
 four-field status model, without any comparison to Windows cumulative updates. Sections 1–11 are the
 design as approved and have not been rewritten; section 12 is the VirtIO problem in detail and section
-13 is the implementation record. User documentation is in `README.md`.
+13 is the implementation record. User documentation is in `README.md`. The engineering log entry is at
+the end of `PHASE5_ENGINEERING_LOG.md`.
 
 All upstream observations were made on 2026-12-11 with bounded, read-only requests. No ISO was
 downloaded, and no file in the cache or in the sibling repository was changed.
@@ -439,8 +440,10 @@ vioscsi from **0.1.302**, with no warning. That directory has to be cleared as p
 
 **What differs between the releases** (from per-file hashes in the two RPM headers, no ISO needed): for
 every OS we build, the viostor, vioscsi and NetKVM `.sys`, `.inf` and `.cat` files all changed. qxldod
-(checked in its `2k19` folder) did not. The INF changes matter most, because
-`tools/gen-viostor-ddb-reg.py` hardcodes values taken from the 0.1.285 INFs.
+(checked in its `2k19` folder) did not. **Corrected 2026-12-11:** this section first
+called the INF changes the main risk. Comparing their contents showed that viostor's and vioscsi's INFs differ
+only in copyright and version lines, and that netkvm's changes touch nothing `tools/gen-viostor-ddb-reg.py`
+hardcodes. The driver binaries did change, so an upgrade still needs test builds.
 
 **Options**
 
