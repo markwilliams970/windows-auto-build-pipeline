@@ -1,7 +1,8 @@
 """windows-pipeline CLI entry point.
 
 E1-E5 scope: `create`, `list`, `register-vm`, `start`, `stop`, `destroy`,
-`verify`, plus shell completion (this module). build.sh/register-vm.sh are
+`verify`, plus shell completion (this module). `check-iso-cache` came later
+(project_documentation/ISO_CACHE_FRESHNESS_PLAN.md). build.sh/register-vm.sh are
 retired - see git history for the scripts this CLI replaces.
 
 OS names are deliberately not validated via argparse `choices` - that would
@@ -17,6 +18,7 @@ import argparse
 import sys
 from typing import Optional, Sequence
 
+from windows_pipeline.commands.check_iso_cache import cmd_check_iso_cache
 from windows_pipeline.commands.create import cmd_create
 from windows_pipeline.commands.destroy import cmd_destroy
 from windows_pipeline.commands.list_cmd import cmd_list
@@ -24,6 +26,7 @@ from windows_pipeline.commands.register_vm import cmd_register_vm
 from windows_pipeline.commands.verify import ALL_GROUPS, cmd_verify
 from windows_pipeline.commands.vm_control import cmd_start, cmd_stop
 from windows_pipeline.config import build_context
+from windows_pipeline.iso_cache.sources import ARTIFACTS
 
 PROG = "windows-pipeline"
 
@@ -37,6 +40,12 @@ def _complete_host_id(prefix, parsed_args, **kwargs):  # noqa: ARG001 - argcompl
         return build_context().store.list_ids()
     except Exception:  # noqa: BLE001 - completion must never raise into the user's shell
         return []
+
+
+def _artifact_id(value: str) -> str:
+    if value not in ARTIFACTS:
+        raise argparse.ArgumentTypeError(f"unknown artifact '{value}' (one of {', '.join(ARTIFACTS)})")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -108,6 +117,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify_parser.add_argument("--format", choices=["text", "json"], default="text")
     verify_parser.set_defaults(func=cmd_verify)
+
+    cache_parser = subparsers.add_parser(
+        "check-iso-cache",
+        help="report whether cached install media is intact and still current (read-only)",
+        description="Read-only: never downloads, replaces or renames cached media.",
+        epilog="exit codes: 0 nothing needs attention; 1 internal error; 2 usage error; "
+        "3 newer or changed media upstream; 4 could not be determined; "
+        "5 local problem (missing, unreadable or damaged file, or a broken pipeline path)",
+    )
+    # A plain metavar with a manual check, because argparse on Python < 3.12
+    # rejects an empty list for nargs="*" combined with choices.
+    cache_parser.add_argument(
+        "artifact",
+        nargs="*",
+        type=_artifact_id,
+        help=f"limit the check to: {', '.join(ARTIFACTS)} (default: all)",
+    )
+    cache_parser.add_argument(
+        "--verify-hashes", action="store_true", help="also compute SHA-256 of every cached file"
+    )
+    cache_parser.add_argument("--offline", action="store_true", help="local checks only, no network")
+    cache_parser.add_argument("--cache-dir", help="default: $ISO_CACHE_DIR or ../iso_cache")
+    cache_parser.add_argument("--format", choices=["table", "json"], default="table")
+    cache_parser.add_argument(
+        "--verbose", action="store_true", help="show all evidence, limitations and HTTP metadata"
+    )
+    cache_parser.set_defaults(func=cmd_check_iso_cache)
 
     return parser
 

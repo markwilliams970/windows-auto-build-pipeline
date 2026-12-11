@@ -125,12 +125,97 @@ what's cached on this project's own development host today, including verified r
 and checksums — use it as a reference for what "populated" looks like, not as a guarantee those
 exact links or builds are still current (see "Risks and limitations" below).
 
-**Server 2019's ISO is the one exception to "just re-download it"**: unlike the other three
-sources, its Evaluation download is gated behind a Microsoft registration form (name/email/company)
-rather than a direct, scriptable fwlink — confirmed by tracing the actual redirect target. Acquiring
-it (or re-acquiring it, if the cached copy is ever lost) requires a human to complete that form in a
-browser first; see `project_documentation/WINDOWS_SERVER_2019_RESEARCH_PLAN.md`'s Finding 3 for the full detail and the
-`ISO_CACHE_INVENTORY.md` row for exactly what's cached today.
+**Server 2019:** Microsoft's *evaluate* page leads to a registration form, but its separate
+[download page](https://www.microsoft.com/en-us/evalcenter/download-windows-server-2019) links
+directly to the ISO (observed 2026-12-11). If that changes, the form has to be completed by a person.
+
+### Checking whether the cache is still current
+
+```
+windows-pipeline check-iso-cache [ARTIFACT ...] [--verify-hashes] [--offline]
+                                 [--cache-dir PATH] [--format table|json] [--verbose]
+```
+
+Artifacts are `server2019`, `server2022`, `server2025`, `windows11`, `virtio` and `spice`; the default
+is all of them. The check is **read-only**. It never downloads, replaces or renames media, never edits
+sidecars, and is never run by `create`, so builds still work offline. It needs no extra packages.
+
+```bash
+windows-pipeline check-iso-cache                        # about 20 s, under 2 MB of downloads
+windows-pipeline check-iso-cache --verify-hashes        # also hash every file (about 45 s here)
+windows-pipeline check-iso-cache windows11 --verbose    # all evidence for one artifact
+windows-pipeline check-iso-cache --offline              # local checks only
+```
+
+Each artifact gets separate answers, so a good result in one cannot hide a problem in another.
+
+| `FRESHNESS` | Meaning |
+|---|---|
+| `CURRENT_VERIFIED` | A hash computed in this run equals the vendor's. Needs `--verify-hashes` |
+| `NO_CHANGE_DETECTED` | Good evidence that the vendor still offers this exact file |
+| `UPDATE_AVAILABLE` | The vendor offers a higher version of the same product, edition and language |
+| `UPSTREAM_CHANGED_UNCONFIRMED` | The vendor's file differs, but which is newer cannot be proved |
+| `MANUAL_CHECK_REQUIRED` | The source needs a person, for example because it shows a registration form |
+| `UNKNOWN` | Not enough evidence, or the source failed. **Never read this as "current"** |
+| `NOT_CHECKED` | `--offline` was used |
+
+| `INTEGRITY` | Meaning |
+|---|---|
+| `VERIFIED` / `RECORDED` | Hash checked in this run / a recorded hash exists but was not checked |
+| `MISMATCH` / `INVALID_FORMAT` | Contents differ from the recorded hash / damaged or truncated |
+| `NO_SIDECAR` / `BAD_SIDECAR` | The `.sha256` file is missing / malformed |
+| `UNREADABLE` / `MISSING` / `CHANGED_DURING_CHECK` | The file could not be checked |
+
+`PIPELINE FILE` says whether the exact path the build scripts use exists and is readable.
+
+| Exit code | Meaning (the first that applies, in the order 5, 3, 4, 0) |
+|---|---|
+| 0 | Nothing needs attention |
+| 1 / 2 | Internal error / usage error |
+| 3 | Newer or changed media upstream |
+| 4 | Something could not be determined |
+| 5 | Local problem: missing, unreadable or damaged file, or a broken pipeline path |
+
+An available update is not a reason to replace media straight away. New Windows or driver media can
+break unattended installs, so test it in a separate build first. A Windows cumulative update is not
+reported as an ISO update, because Microsoft rarely refreshes the ISO when it releases one.
+
+**JSON output** has `schema_version`, `exit_code`, an `artifacts` list (`freshness`, `integrity`,
+`upstream_state`, `pipeline_ref`, `evidence`, `limitations`, `next_action`, and `local` and `upstream`
+details) and `other_files` for derived and unrecognised files. Progress messages go to stderr.
+
+**Which record is authoritative:** `.sha256` and `.meta` sidecars hold what was true at download, and
+this command compares against them. `ISO_CACHE_INVENTORY.md` is a dated snapshot for people; the
+command neither reads nor updates it.
+
+**Checking by hand:** open the artifact's Evaluation Center download page, start the en-US 64-bit ISO
+download, note the filename, cancel, and compare its build number with the `CACHED` column.
+
+**Maintenance:** everything specific to a vendor is in `src/windows_pipeline/iso_cache/sources.py`. If a
+source redesigns its page or renames its files, expect `MANUAL_CHECK_REQUIRED` or `UNKNOWN`; run with
+`--verbose`, then update that artifact's pattern. To add an artifact, add an entry to `ARTIFACTS` there,
+plus tests. Run the tests (no network or real ISOs needed) with
+`pip install -e '.[dev]' && pytest`.
+
+<details><summary>Example monthly systemd user timer (nothing installs this for you)</summary>
+
+```ini
+# ~/.config/systemd/user/iso-cache-check.service
+[Service]
+Type=oneshot
+ExecStart=/path/to/windows-auto-build-pipeline/windows-pipeline check-iso-cache
+
+# ~/.config/systemd/user/iso-cache-check.timer
+[Timer]
+OnCalendar=monthly
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+
+Any non-zero exit marks the service as failed, so `systemctl --user --failed` shows it. Read the report
+with `journalctl --user -u iso-cache-check`.
+</details>
 
 ## Using windows-pipeline
 
@@ -437,8 +522,8 @@ Read this before relying on this pipeline for anything beyond disposable lab use
   before, in a documented 24H2 regression). None of these are re-verified automatically when the
   underlying ISO or QEMU version changes — a refreshed Windows ISO, a `virtio-win` update, or a
   host QEMU upgrade can silently produce a disk that used to build cleanly and no longer does, with
-  no error until it fails. `ISO_CACHE_INVENTORY.md` already documents one live instance of this:
-  the Windows 11 download link has moved on to a newer servicing build than what's cached.
+  no error until it fails. `windows-pipeline check-iso-cache` reports when newer media exists (as of
+  2026-12-11, Windows 11 26H2 is out and 25H2 is cached), but does not test whether it would build.
 - **Windows 11's build path is structurally more fragile than Server 2022/2025's.** It drives
   Setup.exe directly and depends on specific OOBE-bypass behavior continuing to work; Server
   2022/2025's fully offline path never invokes Setup.exe at all and is immune to that entire class
@@ -471,10 +556,12 @@ Read this before relying on this pipeline for anything beyond disposable lab use
   disposable placeholders, not real credentials, and are not treated as secrets. There's no secrets
   vault integration, no hardening pass, and no assumption this is safe to expose beyond an isolated
   lab network.
-- **SPICE/QXL driver delivery depends on an unversioned upstream installer.** Windows 11 and Server
-  2022/2025's SPICE guest tools come from `spice-space.org`'s "latest" installer, which has no
-  pinned release and isn't yet covered by this project's normal ETag-based freshness checking — a
-  future download could silently be a different build than what was tested against.
+- **SPICE/QXL driver delivery uses a rolling "latest" installer** from `spice-space.org`. It is currently
+  the same file as versioned release 0.141 and has not changed since January 2018.
+  `windows-pipeline check-iso-cache` reports if it ever does.
+- **The shared media cache can change underneath this project.** The sibling project's `build.sh`
+  deletes and replaces ISOs when it finds newer ones. This has already removed the
+  `virtio-win-0.1.285.iso` that `image-apply/lib/common.sh` pins; see `ISO_CACHE_INVENTORY.md`.
 - **This is a hand-run research tool, not a maintained product.** Scripts assume the specific
   layout and conventions documented in `CLAUDE.md` and are not defensively hardened against
   malformed input, unexpected host state, or concurrent invocation (concurrent QEMU build/boot

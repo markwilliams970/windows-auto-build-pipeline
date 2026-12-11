@@ -11,6 +11,7 @@ the real common.sh, so there is only ever one table.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -44,3 +45,23 @@ def os_computer_name(repo_root: Path, os_name: str) -> str:
 
 def os_disk_size_gb(repo_root: Path, os_name: str) -> int:
     return int(_call(repo_root, "os_disk_size_gb", os_name))
+
+
+def media_path(repo_root: Path, artifact: str, cache_dir: Path) -> Path:
+    """The cached file a real build would use for an artifact, as common.sh resolves it.
+
+    cache_dir is passed through as ISO_CACHE_DIR, so `check-iso-cache --cache-dir`
+    reports on the same directory a build given that setting would read.
+    """
+    snippet = (
+        'printf %s "$VIRTIO_WIN_ISO"' if artifact == "virtio" else 'os_win_iso "$2"'
+    )
+    result = subprocess.run(
+        ["bash", "-c", f'source "$1"; {snippet}', "_", str(_common_sh(repo_root)), artifact],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "ISO_CACHE_DIR": str(cache_dir)},
+    )
+    if result.returncode != 0:
+        raise UnknownOSError(result.stderr.strip() or f"no media path for '{artifact}'")
+    return Path(result.stdout.strip())

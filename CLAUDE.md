@@ -74,6 +74,12 @@ stale here.
   Server 2019 `ad-ds` build with no further effort - see `project_documentation/PHASE3_ENGINEERING_LOG.md`'s Phase E
   sessions (2026-09-02) for the full trail.
 
+- **The pinned VirtIO ISO is missing from the shared cache, so default builds fail for all four OSes
+  (found 2026-12-11).** `image-apply/lib/common.sh` pins `virtio-win-0.1.285.iso`; the sibling's
+  `build.sh` replaced it with 0.1.302 on 2026-09-05. The 0.1.302 file is also unreadable by a normal
+  user. Not fixed yet, pending a decision: see `project_documentation/ISO_CACHE_FRESHNESS_PLAN.md`,
+  "VirtIO problem in detail". `windows-pipeline check-iso-cache` exits 5 until it is resolved.
+
 Previously resolved: Windows 11's `register-vm.sh` device-model case (NIC-swap branch unconfirmed by
 a real boot) was resolved 2026-09-01 - see Phase 3A's own section below and
 `project_documentation/PHASE3_ENGINEERING_LOG.md`'s corresponding session entry for the full evidentiary trail.
@@ -432,6 +438,8 @@ windows-auto-build-pipeline/
 │   ├── cli/main.py                       # argparse subcommands + argcomplete wiring
 │   ├── commands/                         # create.py, list_cmd.py, register_vm.py, vm_control.py
 │   │                                        # (start/stop), destroy.py, verify.py
+│   ├── iso_cache/                        # read-only media freshness check (check-iso-cache) - see
+│   │                                        # project_documentation/ISO_CACHE_FRESHNESS_PLAN.md
 │   ├── state.py                          # HostRecord/StateStore - flat, one JSON record per host
 │   │                                        # ID, no history (see Phase 5's own section above)
 │   ├── config.py, identity.py, common_sh.py, libvirt_util.py, winrm_util.py, util.py
