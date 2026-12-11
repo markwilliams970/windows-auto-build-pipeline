@@ -48,6 +48,11 @@ def _disk_artifacts(repo_root: Path, host_id: str, qcow2_path: Path | None) -> l
     create.py's own _create_server leaves behind and never cleans up even on
     success (build.sh had the identical gap before it) - genuinely part of
     this build's disk footprint even though it's already-stale/superseded.
+
+    A path inside a directory that is already listed is left out: a server
+    build's final qcow2 lives in packer/output/<host_id>/, so listing both made
+    --purge-disk delete the directory and then crash on the missing file,
+    before the state record was removed (found 2026-12-11).
     """
     candidates = [
         repo_root / "image-apply" / "output" / "builds" / f"{host_id}.qcow2",
@@ -60,7 +65,7 @@ def _disk_artifacts(repo_root: Path, host_id: str, qcow2_path: Path | None) -> l
         candidates.append(qcow2_path)
     seen: list[Path] = []
     for path in candidates:
-        if path.exists() and path not in seen:
+        if path.exists() and path not in seen and not any(parent in seen for parent in path.parents):
             seen.append(path)
     return seen
 
@@ -69,7 +74,7 @@ def _delete(path: Path) -> None:
     if path.is_dir():
         shutil.rmtree(path)
     else:
-        path.unlink()
+        path.unlink(missing_ok=True)
 
 
 def cmd_destroy(args, ctx) -> int:
@@ -89,11 +94,21 @@ def cmd_destroy(args, ctx) -> int:
     registered = domain_exists(host_id)
     qcow2_path = Path(record.qcow2_path) if record.qcow2_path else None
     nvram_path = Path(record.nvram_path) if record.nvram_path else None
-    artifacts = _disk_artifacts(ctx.repo_root, host_id, qcow2_path) if args.purge_disk else []
+    on_disk = _disk_artifacts(ctx.repo_root, host_id, qcow2_path)
+    artifacts = on_disk if args.purge_disk else []
 
-    if not registered and not artifacts:
+    if not registered and not on_disk:
+        # An earlier destroy was interrupted, or the VM was removed by other means.
+        # Only the record is left, and without this it could never be cleared.
+        if nvram_path:
+            nvram_path.unlink(missing_ok=True)
+        ctx.store.delete(host_id)
+        log(f"'{host_id}' has no libvirt domain and no files left - removed its leftover entry")
+        return 0
+    if not registered and not args.purge_disk:
         print(
-            f"'{host_id}' has no registered libvirt domain and no disk artifacts to purge - nothing to do.",
+            f"'{host_id}' has no registered libvirt domain, but its disk still exists - "
+            "nothing to do without --purge-disk.",
             file=sys.stderr,
         )
         return 1

@@ -575,6 +575,24 @@ pinned ISOs. The VM was registered and started, and `windows-pipeline verify` pa
 
 ---
 
+# Bug fix: `destroy --purge-disk` left the VM in the list (2026-12-11)
+
+**Symptom:** destroying a Server 2022 test VM removed the VM and all its files, but it stayed in
+`windows-pipeline list`.
+
+**Root cause:** the list of files to delete held both `packer/output/<host_id>/` and the final qcow2 inside it. The
+directory was deleted first, then deleting the qcow2 raised `FileNotFoundError`, before the step that removes the state
+record. This applies to every server VM made by `create`. A second run could not recover: with no domain and no files
+left, it reported "nothing to do" and kept the record.
+
+**Fix:** paths inside an already listed directory are skipped, and a record with neither a domain nor files is now
+removed. If an unregistered VM still has a disk, the record is kept and the message points to `--purge-disk`.
+
+**Verification:** `tests/test_destroy.py` covers the purge, recovery, the kept disk, a declined prompt, and that another
+VM's files are untouched. libvirt is replaced by a stand-in; the fixed command has not been run on a real VM.
+
+---
+
 # Open finding: the SPICE agent does not stay running (2026-12-11)
 
 **Status: diagnosed, not fixed. To be taken up in a later session.**
