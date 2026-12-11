@@ -23,7 +23,11 @@ ISO_CACHE_DIR="${ISO_CACHE_DIR:-${REPO_ROOT}/../iso_cache}"
 
 # Overridable via env for future ISO version bumps - see ../iso_cache/'s own
 # currency-check convention (CLAUDE.md's "Relationship to ../windows-server-vm-automation/").
-VIRTIO_WIN_ISO="${VIRTIO_WIN_ISO:-${ISO_CACHE_DIR}/virtio-win-0.1.285.iso}"
+# In pinned/, not the cache's top level: the sibling project's build.sh deletes every top-level
+# virtio-win-*.iso when it downloads a newer release, which removed this file on 2026-09-05.
+# When bumping the version, also clear image-apply/output/virtio-drivers/ - make-bootable.sh
+# reuses drivers already extracted there and would silently mix two releases.
+VIRTIO_WIN_ISO="${VIRTIO_WIN_ISO:-${ISO_CACHE_DIR}/pinned/virtio-win-0.1.285.iso}"
 
 os_win_iso() {
   case "$1" in

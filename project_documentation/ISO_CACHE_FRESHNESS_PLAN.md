@@ -452,13 +452,11 @@ every OS we build, the viostor, vioscsi and NetKVM `.sys`, `.inf` and `.cat` fil
 
 A now, with B later as its own tested change, is the suggested order.
 
-Until then, builds can be pointed at the verified copy without changing anything:
-
-```bash
-VIRTIO_WIN_ISO=~/Downloads/virtio-win-0.1.285.iso windows-pipeline create server2022
-```
-
-This has been checked only as far as the path resolving to a readable file. No build was run.
+**Resolved 2026-12-11 with option A.** The verified copy is now `iso_cache/pinned/virtio-win-0.1.285.iso`
+(mode 0644, with sidecars), and `common.sh` points there. Checked afterwards: SHA-256 matches, the
+expected drivers are present for all four OSes, and each `viostor.sys` is identical to the one already in
+the driver cache. **No build has been run since.** The unreadable 0.1.302 file was left alone: it belongs
+to the sibling project, and changing it needs root.
 
 ---
 

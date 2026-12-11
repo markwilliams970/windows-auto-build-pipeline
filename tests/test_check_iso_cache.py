@@ -147,6 +147,16 @@ def test_broken_pipeline_pin_is_reported(tmp_path):
     assert report["exit_code"] == C.EXIT_LOCAL_PROBLEM and "Builds expect" in first(report)["next_action"]
 
 
+def test_media_in_pinned_subdirectory_is_found_and_used(tmp_path):
+    """pinned/ keeps this project's VirtIO ISO out of reach of the sibling's cleanup."""
+    (tmp_path / "pinned").mkdir()
+    put(tmp_path / "pinned", "virtio-win-0.1.285.iso", make_iso(volume_id="virtio-win-0.1.285"))
+    put(tmp_path, "virtio-win-9.9.999.iso", make_iso(volume_id="virtio-win-9.9.999"))
+    found = {e["local"]["version"]: e for e in run(tmp_path, only=["virtio"])["artifacts"]}
+    assert found["0.1.285"]["used_by_pipeline"] and not found["9.9.999"]["used_by_pipeline"]
+    assert found["0.1.285"]["pipeline_ref"]["status"] == "OK"
+
+
 def test_spice_full_comparison(tmp_path, internet):
     content = b"MZ" + bytes(range(256)) * 2000
     put(tmp_path, "spice-guest-tools-latest.exe", content)

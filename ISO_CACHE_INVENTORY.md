@@ -19,7 +19,8 @@ moved, or needs reproducing on a fresh host.
 | `2025-26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso` | 8,152,356,864 B (~7.6 GiB) | `7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51` | `https://go.microsoft.com/fwlink/?linkid=2345730&clcid=0x409&culture=en-us&country=us` | `0x60A8C190FBB54AF58E40BA049FF290D098101E0EAD343CE912A1DC685219BE85`, checked 2026-07-22T17:19:11Z | `image-apply/lib/common.sh` (`os_win_iso server2025`) |
 | `win11ent-CLIENTENTERPRISEEVAL_x64FRE_en-us.iso` (25H2, build 26200.6584) | 7,092,807,680 B (~6.6 GiB) | `a61adeab895ef5a4db436e0a7011c92a2ff17bb0357f58b13bbc4062e535e7b9` | `https://go.microsoft.com/fwlink/?linkid=2334167&clcid=0x809&culture=en-gb&country=gb` | `0x5D39BC26BFBF0F5A916E9A770FBFD27239D9551D22F50C172A973EB16FD2258F`, checked 2026-07-22T18:04:47Z | `image-apply/lib/common.sh` (`os_win_iso windows11`), `image-apply/build-iso-noprompt.sh` |
 | `2019-17763.3650.221105-1748.rs5_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso` | 5,652,088,832 B (~5.3 GiB) | `6dae072e7f78f4ccab74a45341de0d6e2d45c39be25f1f5920a2ab4f51d7bcbb` | `https://go.microsoft.com/fwlink/p/?LinkID=2195167&clcid=0x409&culture=en-us&country=US` (Standard edition, ISO), listed on `https://www.microsoft.com/en-us/evalcenter/download-windows-server-2019` | Not recorded at acquisition: the file was downloaded by hand on 2026-09-02 through the *evaluate* page's registration form. Upstream ETag on 2026-12-11: `0xAC6B7EFD6E7E1947FA51E1D23676E38B1C3CBCE3D9F5F0EFDCAF044F92A359DA` | `image-apply/lib/common.sh` (`os_win_iso server2019`) |
-| `virtio-win-0.1.302.iso` | 877,373,440 B (~837 MiB) | `303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d` | `https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso` | checked 2026-09-05T17:09:49Z (resolved name: `virtio-win-0.1.302.iso`) | `../windows-server-vm-automation/build.sh`. **Not this project: see "Known problem" below** |
+| `pinned/virtio-win-0.1.285.iso` | 789,645,312 B (~753 MiB) | `e14cf2b94492c3e925f0070ba7fdfedeb2048c91eea9c5a5afb30232a3976331` | `https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.285-1/virtio-win-0.1.285.iso` | A fixed release, so no ETag. SHA-256 equals the one in the vendor's RPM header, checked 2026-12-11 | `image-apply/lib/common.sh` (`VIRTIO_WIN_ISO`), `image-apply/make-bootable.sh`, `image-apply/inject-virtio-spice.sh` |
+| `virtio-win-0.1.302.iso` | 877,373,440 B (~837 MiB) | `303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d` | `https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso` | checked 2026-09-05T17:09:49Z (resolved name: `virtio-win-0.1.302.iso`) | `../windows-server-vm-automation/build.sh`. Not used by this project |
 | `spice-guest-tools-latest.exe` | 10,136,459 B (~9.7 MiB) | `b5be0754802bcd7f7fe0ccdb877f8a6224ba13a2af7d84eb087a89b3b0237da2` | `https://www.spice-space.org/download/windows/spice-guest-tools/spice-guest-tools-latest.exe` | downloaded 2026-08-23T07:02:06-06:00. Version 0.141: byte-identical to the official `spice-guest-tools-0.141.exe`, compared 2026-12-11 | `image-apply/inject-virtio-spice.sh` |
 
 **Derived media** (built locally, not downloadable; belongs to the sibling project):
@@ -28,24 +29,26 @@ moved, or needs reproducing on a fresh host.
 |---|---|---|---|
 | `derived/2025-noprompt.iso` | 8,148,064,256 B (~7.6 GiB) | `b734d2482ee7bfc6f2b284188e7744236daa45f7e11700a9005f861ec77d0d36` | the stock Server 2025 ISO above (source SHA-256 matches), 2026-09-05T17:08:27Z, by the sibling's `build.sh` |
 
-**Total cache size: 33G** (`du -sh ../iso_cache/`, 2026-12-11, of which `derived/` is 7.6G).
+**Total cache size: 34G** (`du -sh ../iso_cache/`, 2026-12-11, of which `derived/` is 7.6G).
 
 **Checksums re-verified 2026-12-11** by running `sha256sum` against every file, including the derived
 ISO. All matched their `.sha256` sidecars **except `virtio-win-0.1.302.iso`, which could not be
 read** (see below). For that file only the sidecar value is confirmed: it equals the SHA-256 the
 vendor publishes inside the matching `virtio-win-0.1.302-1.noarch.rpm` header.
 
-## Known problem: this project's VirtIO ISO is missing
+## This project's VirtIO ISO lives in `pinned/`
 
-`image-apply/lib/common.sh` pins `virtio-win-0.1.285.iso`, which is **no longer in this cache**. The
-sibling project's `build.sh` deletes older `virtio-win-*.iso` files when it downloads a new stable
-release, and did so on 2026-09-05. `make-bootable.sh` and `inject-virtio-spice.sh` exit when the file
-is missing, so builds fail unless `VIRTIO_WIN_ISO` points at another copy. The 0.1.302 file is also
-owned by `libvirt-qemu` with mode 0600, so a normal user cannot read it.
+`image-apply/lib/common.sh` uses `pinned/virtio-win-0.1.285.iso`, the release all confirmed builds used.
+It is deliberately not at the top level: the sibling project's `build.sh` deletes every top-level
+`virtio-win-*.iso` when it downloads a newer stable release, and removed this file that way on
+2026-09-05. It was restored on 2026-12-11 from a local copy whose SHA-256 equals the vendor's.
 
-0.1.285, for reference: 789,645,312 B, SHA-256
-`e14cf2b94492c3e925f0070ba7fdfedeb2048c91eea9c5a5afb30232a3976331`, still available at
-`https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.285-1/virtio-win-0.1.285.iso`.
+**Before moving to a newer release**, clear `image-apply/output/virtio-drivers/`. `make-bootable.sh`
+reuses drivers already extracted there, so a build would otherwise mix two releases.
+
+The top-level `virtio-win-0.1.302.iso` belongs to the sibling project. It is owned by `libvirt-qemu` with
+mode 0600, so `windows-pipeline check-iso-cache` reports it as `UNREADABLE` (exit code 5). That does not
+affect this project's builds. To clear it: `sudo chmod 644 ../iso_cache/virtio-win-0.1.302.iso`.
 
 ## Re-download links, verified live 2026-12-11
 
@@ -81,8 +84,8 @@ been downloaded or tested here. Before adopting it, re-verify `os_wim_index` in
 ```bash
 cd ../iso_cache
 ls -la
-sha256sum *.iso *.exe derived/*.iso   # cross-check against each file's own .sha256 sidecar
-for f in *.meta derived/*.meta; do echo "=== $f ==="; cat "$f"; done
+sha256sum *.iso *.exe derived/*.iso pinned/*.iso   # cross-check against each file's own .sha256 sidecar
+for f in *.meta derived/*.meta pinned/*.meta; do echo "=== $f ==="; cat "$f"; done
 du -sh .
 ```
 

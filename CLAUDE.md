@@ -74,11 +74,10 @@ stale here.
   Server 2019 `ad-ds` build with no further effort - see `project_documentation/PHASE3_ENGINEERING_LOG.md`'s Phase E
   sessions (2026-09-02) for the full trail.
 
-- **The pinned VirtIO ISO is missing from the shared cache, so default builds fail for all four OSes
-  (found 2026-12-11).** `image-apply/lib/common.sh` pins `virtio-win-0.1.285.iso`; the sibling's
-  `build.sh` replaced it with 0.1.302 on 2026-09-05. The 0.1.302 file is also unreadable by a normal
-  user. Not fixed yet, pending a decision: see `project_documentation/ISO_CACHE_FRESHNESS_PLAN.md`,
-  "VirtIO problem in detail". `windows-pipeline check-iso-cache` exits 5 until it is resolved.
+Previously resolved: the pinned VirtIO ISO, deleted from the shared cache by the sibling's `build.sh` on
+2026-09-05, was restored to `../iso_cache/pinned/` on 2026-12-11 (no build has been run since). See
+`project_documentation/ISO_CACHE_FRESHNESS_PLAN.md` section 12, including what to clear before ever
+moving to a newer virtio-win release.
 
 Previously resolved: Windows 11's `register-vm.sh` device-model case (NIC-swap branch unconfirmed by
 a real boot) was resolved 2026-09-01 - see Phase 3A's own section below and
