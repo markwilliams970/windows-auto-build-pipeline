@@ -40,6 +40,21 @@ def resolve_cache_dir(repo_root: Path, override: Optional[str]) -> Path:
     return Path(value).expanduser().resolve() if value else (repo_root / ".." / "iso_cache").resolve()
 
 
+def _merge_hard_links(paths: list, preferred: Optional[str]) -> list:
+    """[(path, other names)], one per file on disk. pinned/ holds hard links to some
+    top-level media, and reporting or hashing the same data twice would be misleading.
+    The name the build scripts use is the one kept."""
+    groups = {}
+    for path in paths:
+        st = path.stat()
+        groups.setdefault((st.st_dev, st.st_ino), []).append(path)
+    merged = []
+    for names in groups.values():
+        names.sort(key=lambda p: str(p) != preferred)
+        merged.append((names[0], names[1:]))
+    return merged
+
+
 def _pipeline_reference(repo_root: Path, artifact: S.Artifact, cache_dir: Path) -> dict:
     if artifact.id == "spice":
         path = cache_dir / "spice-guest-tools-latest.exe"  # image-apply/inject-virtio-spice.sh
@@ -233,13 +248,15 @@ def build_report(repo_root, cache_dir, *, only=(), verify_hashes=False, client=N
         else:
             progress(f"checking {artifact.title}")
             upstream = S.resolve(artifact, client)
-        for path in by_artifact[artifact.id] or [None]:
+        found = _merge_hard_links(by_artifact[artifact.id], reference["path"])
+        for path, other_names in found or [(None, [])]:
             if path is None:
                 local = L.LocalFile(path=None, integrity=L.MISSING)
             else:
                 if verify_hashes:
                     progress(f"hashing {path.name}")
                 local = L.inspect(path, verify_hash=verify_hashes, read_wim=artifact.is_windows)
+                local.notes += [f"same file as {p.relative_to(cache_dir)}" for p in other_names]
             verdict = _judge(artifact, local, upstream, client)
             entries.append(_entry(artifact, local, upstream, verdict, reference, now_iso()))
 

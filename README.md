@@ -120,7 +120,8 @@ Full detail, exact package names, and a verification script: `PREREQUISITES.md`.
 Builds read Windows ISOs and the VirtIO driver ISO from `../iso_cache/` (path configurable via the
 `ISO_CACHE_DIR` environment variable); nothing downloads automatically during a build. Populate it
 with the Windows Server 2019, Windows Server 2022, Windows Server 2025, and Windows 11 Enterprise
-Evaluation ISOs, plus `virtio-win-0.1.285.iso` in its `pinned/` subdirectory. `ISO_CACHE_INVENTORY.md` records exactly
+Evaluation ISOs, plus `virtio-win-0.1.285.iso`.
+The VirtIO, Server 2022, Server 2025 and Windows 11 ISOs are read from the cache's `pinned/` subdirectory. `ISO_CACHE_INVENTORY.md` records exactly
 what's cached on this project's own development host today, including verified re-download links
 and checksums — use it as a reference for what "populated" looks like, not as a guarantee those
 exact links or builds are still current (see "Risks and limitations" below).
@@ -560,9 +561,10 @@ Read this before relying on this pipeline for anything beyond disposable lab use
   the same file as versioned release 0.141 and has not changed since January 2018.
   `windows-pipeline check-iso-cache` reports if it ever does.
 - **The shared media cache can change underneath this project.** The sibling project's `build.sh`
-  deletes and replaces top-level ISOs when it finds newer ones. The VirtIO ISO this project needs is
-  therefore kept in `iso_cache/pinned/`, which the sibling does not touch. The Server 2022 and 2025 ISOs
-  are still exposed; `windows-pipeline check-iso-cache` reports a missing pipeline file.
+  deletes and replaces top-level ISOs when it finds newer ones. The VirtIO, Server 2022, Server
+  2025 and Windows 11 ISOs this project needs are therefore read from `iso_cache/pinned/`, which the
+  sibling does not touch. It has no code that deletes the Server 2019 ISO or the SPICE installer.
+  `windows-pipeline check-iso-cache` reports a missing pipeline file.
 - **This is a hand-run research tool, not a maintained product.** Scripts assume the specific
   layout and conventions documented in `CLAUDE.md` and are not defensively hardened against
   malformed input, unexpected host state, or concurrent invocation (concurrent QEMU build/boot

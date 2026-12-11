@@ -31,24 +31,33 @@ moved, or needs reproducing on a fresh host.
 
 **Total cache size: 34G** (`du -sh ../iso_cache/`, 2026-12-11, of which `derived/` is 7.6G).
 
-**Checksums re-verified 2026-12-11** by running `sha256sum` against every file, including the derived
-ISO. All matched their `.sha256` sidecars **except `virtio-win-0.1.302.iso`, which could not be
-read** (see below). For that file only the sidecar value is confirmed: it equals the SHA-256 the
-vendor publishes inside the matching `virtio-win-0.1.302-1.noarch.rpm` header.
+**Checksums re-verified 2026-12-11** by running `sha256sum` against every file, including derived and
+pinned ones. All matched their `.sha256` sidecars. Both VirtIO ISOs also match the SHA-256 the vendor
+publishes in the matching RPM's header.
 
-## This project's VirtIO ISO lives in `pinned/`
+## Media this project pins in `pinned/`
 
-`image-apply/lib/common.sh` uses `pinned/virtio-win-0.1.285.iso`, the release all confirmed builds used.
-It is deliberately not at the top level: the sibling project's `build.sh` deletes every top-level
-`virtio-win-*.iso` when it downloads a newer stable release, and removed this file that way on
-2026-09-05. It was restored on 2026-12-11 from a local copy whose SHA-256 equals the vendor's.
+The sibling project's build scripts delete and replace top-level ISOs when they find newer ones. Media in
+`pinned/` is out of their reach, and `image-apply/lib/common.sh` reads these from there:
 
-**Before moving to a newer release**, clear `image-apply/output/virtio-drivers/`. `make-bootable.sh`
+| File in `pinned/` | How it is stored |
+|---|---|
+| `virtio-win-0.1.285.iso` | A separate file. The sibling deleted the top-level one on 2026-09-05; restored 2026-12-11 from a local copy whose SHA-256 equals the vendor's |
+| `2022-SERVER_EVAL_x64FRE_en-us.iso` | Hard link to the top-level file, with its own sidecars (2026-12-11) |
+| `2025-26100.32230...SERVER_EVAL_x64FRE_en-us.iso` | Hard link to the top-level file, with its own sidecars (2026-12-11) |
+| `win11ent-CLIENTENTERPRISEEVAL_x64FRE_en-us.iso` | Hard link to the top-level file, with its own sidecars (2026-12-11) |
+
+A hard link is a second name for the same data. It takes no extra space, and the data stays when the other
+name is deleted. **Copy the cache with `rsync -H` or `cp -a`**, or the linked files will be stored twice.
+Because the two names share one file, editing it in place would change both; neither project does that.
+
+Not pinned: the Server 2019 ISO and the SPICE installer. The sibling has no code that deletes either.
+
+**Before moving to a newer virtio-win release**, clear `image-apply/output/virtio-drivers/`. `make-bootable.sh`
 reuses drivers already extracted there, so a build would otherwise mix two releases.
 
-The top-level `virtio-win-0.1.302.iso` belongs to the sibling project. It is owned by `libvirt-qemu` with
-mode 0600, so `windows-pipeline check-iso-cache` reports it as `UNREADABLE` (exit code 5). That does not
-affect this project's builds. To clear it: `sudo chmod 644 ../iso_cache/virtio-win-0.1.302.iso`.
+The top-level `virtio-win-0.1.302.iso` belongs to the sibling project. It was unreadable by normal users
+(owner `libvirt-qemu`, mode 0600) until its mode was changed to 0644 on 2026-12-11.
 
 ## Re-download links, verified live 2026-12-11
 

@@ -455,8 +455,15 @@ A now, with B later as its own tested change, is the suggested order.
 **Resolved 2026-12-11 with option A.** The verified copy is now `iso_cache/pinned/virtio-win-0.1.285.iso`
 (mode 0644, with sidecars), and `common.sh` points there. Checked afterwards: SHA-256 matches, the
 expected drivers are present for all four OSes, and each `viostor.sys` is identical to the one already in
-the driver cache. **No build has been run since.** The unreadable 0.1.302 file was left alone: it belongs
-to the sibling project, and changing it needs root.
+the driver cache. **No build has been run since.** The 0.1.302 file was made readable
+(0644) later the same day and now verifies against the vendor's hash.
+
+**Server 2022, Server 2025 and Windows 11 pinned as well, 2026-12-11.** These had the same exposure. P3
+named only the Server ISOs and missed Windows 11 (`build-windows11.sh:97`). All three are now hard
+links in `pinned/`, and `common.sh` reads them there. The sibling still needs its top-level names, so
+moving the files would have made it download about 20 GB again. The 2025 file was mode 0600 and is now 0644, so
+that libvirt taking ownership could not make it unreadable, as happened to VirtIO 0.1.302. The checker now
+reports hard-linked names as one file.
 
 ---
 

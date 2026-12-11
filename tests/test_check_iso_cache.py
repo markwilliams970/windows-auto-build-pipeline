@@ -51,7 +51,7 @@ def test_unchanged_etag_on_the_recorded_link_does_not_hide_a_new_release(tmp_pat
     """The finding this command exists for. The old fwlink still works and still
     returns the recorded ETag, but the download page has moved to a new one."""
     iso = win11_iso()
-    put(tmp_path, WIN11, iso, meta="source_url=https://go.microsoft.com/fwlink/?linkid=111\netag=OLD\n")
+    put(pinned_dir(tmp_path), WIN11, iso, meta="source_url=https://go.microsoft.com/fwlink/?linkid=111\netag=OLD\n")
     serve(internet, 111, W11_25H2, iso, "OLD")
     landing(internet, "windows-11-enterprise", anchor(222, EN))
     serve(internet, 222, W11_26H2, win11_iso(26300, 9457), "NEW")
@@ -61,10 +61,17 @@ def test_unchanged_etag_on_the_recorded_link_does_not_hide_a_new_release(tmp_pat
     assert report["exit_code"] == C.EXIT_UPDATE
 
 
+def pinned_dir(cache):
+    """Where common.sh expects the Server 2022 and Windows 11 ISOs."""
+    folder = cache / "pinned"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 def server_setup(tmp_path, internet, upstream_iso=None, etag="E1", recorded="E1"):
     iso = make_iso(make_wim())
     meta = "source_url=https://go.microsoft.com/fwlink/?linkid=1\n" + (f"etag={recorded}\n" if recorded else "")
-    put(tmp_path, SERVER, iso, meta=meta)
+    put(pinned_dir(tmp_path), SERVER, iso, meta=meta)
     landing(internet, "windows-server-2022", anchor(1, "Download Windows Server 2022 ISO 64-bit (en-US)"))
     serve(internet, 1, "SERVER_EVAL_x64FRE_en-us.iso", upstream_iso or iso, etag)
 
@@ -100,7 +107,7 @@ def test_server_ignoring_ranges_does_not_give_a_positive_result(tmp_path, intern
 
 def test_integrity_failure_is_not_hidden_by_matching_upstream(tmp_path, internet):
     server_setup(tmp_path, internet)
-    (tmp_path / f"{SERVER}.sha256").write_text(f"{'0' * 64}  {SERVER}\n")
+    (pinned_dir(tmp_path) / f"{SERVER}.sha256").write_text(f"{'0' * 64}  {SERVER}\n")
     report = run(tmp_path, internet, ["server2022"], verify_hashes=True)
     assert first(report)["integrity"] == L.MISMATCH and report["exit_code"] == C.EXIT_LOCAL_PROBLEM
 
@@ -109,7 +116,7 @@ def test_integrity_failure_is_not_hidden_by_matching_upstream(tmp_path, internet
     {"editions": ("ServerStandard",)}, {"language": "de-DE"}, {"arch": 12}, {"build": 26100}])
 def test_mislabelled_local_media(tmp_path, internet, wim):
     server_setup(tmp_path, internet)
-    put(tmp_path, SERVER, make_iso(make_wim(**wim)), meta="etag=E1\n")
+    put(pinned_dir(tmp_path), SERVER, make_iso(make_wim(**wim)), meta="etag=E1\n")
     assert first(run(tmp_path, internet, ["server2022"]))["freshness"] == E.UNKNOWN
 
 
@@ -155,6 +162,23 @@ def test_media_in_pinned_subdirectory_is_found_and_used(tmp_path):
     found = {e["local"]["version"]: e for e in run(tmp_path, only=["virtio"])["artifacts"]}
     assert found["0.1.285"]["used_by_pipeline"] and not found["9.9.999"]["used_by_pipeline"]
     assert found["0.1.285"]["pipeline_ref"]["status"] == "OK"
+
+
+def test_hard_links_are_one_file_and_survive_the_siblings_cleanup(tmp_path):
+    top = put(tmp_path, SERVER, make_iso(make_wim()))
+    (tmp_path / "pinned").mkdir()
+    pinned = tmp_path / "pinned" / SERVER
+    pinned.hardlink_to(top)
+    (tmp_path / "pinned" / f"{SERVER}.sha256").write_text((tmp_path / f"{SERVER}.sha256").read_text())
+
+    entries = run(tmp_path, only=["server2022"], verify_hashes=True)["artifacts"]
+    assert [e["file"] for e in entries] == [str(pinned)]
+    assert entries[0]["used_by_pipeline"] and f"same file as {SERVER}" in entries[0]["local"]["notes"]
+
+    for path in tmp_path.glob("2022-*"):  # what the sibling's build.sh does
+        path.unlink()
+    report = run(tmp_path, only=["server2022"], verify_hashes=True)
+    assert first(report)["integrity"] == L.VERIFIED and report["exit_code"] == C.EXIT_OK
 
 
 def test_spice_full_comparison(tmp_path, internet):
@@ -209,7 +233,7 @@ def cli(argv, capsys):
 
 
 def test_offline_json_is_clean_and_needs_no_network(tmp_path, capsys, monkeypatch):
-    put(tmp_path, SERVER, make_iso(make_wim()))
+    put(pinned_dir(tmp_path), SERVER, make_iso(make_wim()))
     monkeypatch.chdir("/")
     code, out = cli(["server2022", "--offline", "--format", "json", "--cache-dir", str(tmp_path)], capsys)
     report = json.loads(out.out)
@@ -218,7 +242,7 @@ def test_offline_json_is_clean_and_needs_no_network(tmp_path, capsys, monkeypatc
 
 
 def test_table_says_files_were_not_hashed(tmp_path, capsys):
-    put(tmp_path, SERVER, make_iso(make_wim()))
+    put(pinned_dir(tmp_path), SERVER, make_iso(make_wim()))
     _, out = cli(["server2022", "--offline", "--verbose", "--cache-dir", str(tmp_path)], capsys)
     assert "Files were not hashed" in out.out and "20348.587" in out.out
 
