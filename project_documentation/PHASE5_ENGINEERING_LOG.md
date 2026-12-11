@@ -595,7 +595,7 @@ VM's files are untouched. libvirt is replaced by a stand-in; the fixed command h
 
 # Open finding: the SPICE agent does not stay running (2026-12-11)
 
-**Status: diagnosed, not fixed. To be taken up in a later session.**
+**Status: root cause confirmed by experiment (see the end of this section); fix designed, not yet implemented.**
 
 ## Symptom
 
@@ -642,21 +642,55 @@ should not be taken as proof that the agent worked.
 The SPICE delivery ISO holds the same installer, byte for byte, as in the August and September builds. The
 installation and check steps were not changed, and `win2025app` shows the same symptom from before this work.
 
-## Suggested fix (untested)
+## Experiments on Server 2022 (2026-12-11)
 
-1. Install `vioser` from the pinned virtio-win ISO in Stage 1, with live verification, as is already done for
-   `vioscsi`. `vioserial/{2k19,2k22,2k25,w11}/amd64/` all exist in 0.1.285. Stage 1 has to present a virtio-serial
-   device with the same topology as Stage 2 (Finding 3A-3).
-2. Replace the three-second check. Require the virtio-serial device to be `OK`, and the service to be still running
-   after at least 60 seconds without having been restarted by the script.
-3. Correct the "start-order race" comment.
+A fresh build (`win2022prod-20261211-1109-05efb0f3`, made with the unchanged code) had the fault. Every test ran on a throwaway qcow2 overlay of its
+disk with the build's own Stage 2 devices, and every boot ended in a graceful shutdown. The base disk was checked
+unchanged afterwards. Only one thing was changed at a time.
 
-Adding Red Hat's certificate to the trusted publishers is an alternative. It is less attractive, because it would also
-let the installer add its older 0.1.141 storage and network drivers beside the pinned ones.
+| Test | Serial device | `vdservice` | `vdagent.exe` |
+|---|---|---|---|
+| Unchanged boot | code 28, no driver | Running, then Stopped by 44 s | never present |
+| `Start-Service vdservice`, as the build does | code 28 | Running for ~40 s, then Stopped | never present |
+| `pnputil /add-driver vioser.inf /install` only (pinned 0.1.285, `2k22`) | OK, `VirtioSerial` | Running | present in session 1 |
+| Reboot after that, no other help | OK | Running for the whole 107 s watched | present |
+| Driver added with **no** serial device attached, then booted with one | OK | Running | present |
+| Same disk, serial controller behind a `pcie-root-port` (as libvirt places it), so it appears as `DEV_1043`, an ID this disk had never seen | OK | Running | present |
 
-## To check in that session
+What a SPICE client sees was tested with a headless `spice-client-glib` client (no window and no host clipboard
+involved), with the guest signed in:
 
-- Server 2019 and Windows 11 were not examined. Both use the same installer and the same check.
-- Whether the refused `viorng` and Balloon drivers matter. Nothing in this project is known to need them.
-- The length limit on WinRM commands (`assert_winrm_ps_budget`) when extending the Stage 2 check.
-- That clipboard and resizing really work in `virt-viewer`, not only that the service is running.
+| | Unfixed disk | Fixed disk |
+|---|---|---|
+| Main channel `agent-connected` | False | True |
+| Resize request to 1280x800 | stays 1024x768 | becomes 1280x800 (QMP `screendump`) |
+| Guest `Set-Clipboard`, read by the client | nothing | `guest-to-host-1147` |
+| Client offers text, guest `Get-Clipboard` | (not reachable) | `host-to-guest-4711` |
+
+Conclusions:
+
+1. **The missing `vioser` driver is the whole cause on Server 2022.** Nothing else was changed.
+2. **Staging the driver in Stage 1 is enough.** The device does not need to be present, and Stage 1 does not need
+   Stage 2's serial topology: `vioser.inf` lists both `DEV_1003` and `DEV_1043`, and Windows bound the staged driver to
+   both automatically. This corrects the earlier suggestion, which assumed Finding 3A-3 applied.
+3. **`vdservice` being Running is not a health signal.** It reads Running for about 40 s while it restarts an agent that
+   cannot open its channel. A `vdagent.exe` process in the console session, or the serial device's status being OK, is
+   a reliable signal and is available as soon as WinRM answers.
+4. **"Desktop: Winlogon" in `vdagent.log` is normal** until someone signs in; the agent connects regardless.
+
+## Fix (designed, not implemented)
+
+1. Stage 1: `pnputil /add-driver <virtio-win>:\vioserial\<subfolder>\amd64\vioser.inf /install`, next to the existing
+   `vioscsi` and `qxldod` lines. No new device is needed in Stage 1.
+2. Stage 2: replace the start-and-wait-3-seconds check with: the virtio-serial device is `OK`, and a `vdagent` process
+   exists (retry for up to about 60 s). Remove the "start-order race" comment.
+3. `windows-pipeline verify`: check the same two things, not only the service state.
+4. Mind the length limit on WinRM commands (`assert_winrm_ps_budget`) when adding to Stage 2.
+
+The test scripts are kept in the session scratchpad only; they are not part of the repository.
+
+## Still to check
+
+- Server 2019, Server 2025 and Windows 11 were not tested. They use the same installer and the same check, and the
+  pinned ISO has `vioserial` for each (`2k19` is identical to `2k22`; `2k25` is identical to `w11`).
+- Whether the refused Balloon and viorng drivers matter. Nothing in this project is known to need them.
