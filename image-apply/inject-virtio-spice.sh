@@ -388,6 +388,13 @@ fi
 # topology (Status: Unknown), so Get-PnpDevice can legitimately return more than one match.
 # Comparing an array to a scalar with -ne does element-wise comparison in PowerShell, not what's
 # intended - a real bug caught on this script's own second real run, not a hypothetical.
+# vioser (virtio-serial, which carries the SPICE agent's channel): staged here, before any
+# virtio-serial device exists - Stage 2 adds the device. spice-guest-tools /S tries to install its
+# own copy, but Windows refuses it silently (publisher not trusted, 0xe0000242), which left every
+# earlier build with a SPICE agent that gave up ~40s after boot. Staging the pinned, trusted copy
+# is enough: vioser.inf lists both DEV_1003 and DEV_1043, and Windows binds it to whichever ID the
+# device appears under, so Stage 1 does not need Stage 2's serial topology (confirmed by
+# experiment, PHASE5_ENGINEERING_LOG.md, "Open finding: the SPICE agent does not stay running").
 winrm_ps "
 \$ErrorActionPreference = 'Stop'
 \$virtioLetter = (Get-Volume | Where-Object { \$_.FileSystemLabel -like 'virtio-win*' }).DriveLetter
@@ -403,6 +410,9 @@ Start-Sleep -Seconds 5
 if (\$scsiOk.Count -eq 0) { throw 'vioscsi did not reach a live Status:OK PnP install on any matching device - see Finding 3A-1, this means the device was not actually present/bound, only staged' }
 Write-Output 'vioscsi live-verified: Status OK'
 ${NIC_VERIFY_PS}
+pnputil /add-driver \"\${virtioLetter}:\\vioserial\\${DRIVER_SUBFOLDER}\\amd64\\vioser.inf\" /install
+if (\$LASTEXITCODE -ne 0) { throw \"pnputil /add-driver vioser failed with exit \$LASTEXITCODE\" }
+Write-Output 'vioser staged'
 & \"\${spiceLetter}:\\spice-guest-tools-latest.exe\" /S
 if (\$LASTEXITCODE -ne 0) { throw \"spice-guest-tools-latest.exe /S failed with exit \$LASTEXITCODE\" }
 Write-Output 'spice-guest-tools installed'
@@ -522,6 +532,11 @@ log "Verifying NIC and display; storage too if it was swapped"
 # already-comment-heavy version of this block over that ceiling ("The command line is too
 # long", the qemu process force-killed by this script's own cleanup trap). Keep new
 # documentation here in bash, not inside the PS string - it costs nothing over the wire.
+#
+# SPICE agent check: the virtio-serial device must be OK and a vdagent process must exist,
+# retried for up to 60s. vdservice's own status is not used: it reads Running for ~40s while it
+# restarts an agent that cannot open its channel, so the old start-and-wait-3s check passed on
+# every build even though the agent never worked.
 winrm_ps "
 \$ErrorActionPreference = 'Stop'
 
@@ -549,19 +564,17 @@ if (\$qxlOk.Count -eq 0) { throw 'QXL display device not Status:OK on any matchi
 if (-not \$qxlDrv -or \$qxlDrv.DriverVersion -ne '10.0.0.21000') { throw \"QXL bound to unexpected driver version '\$(\$qxlDrv.DriverVersion)' - expected qxldod 10.0.0.21000; classic qxl driver may have won ranking instead (see Finding 3A-4)\" }
 Write-Output \"qxldod confirmed bound: DriverVersion \$(\$qxlDrv.DriverVersion), DriverDate \$(\$qxlDrv.DriverDate)\"
 
-# Known first-boot start-order race (project_documentation/WINDOWS11_VIRTIO_SPICE_DRIVERS_PLAN.md): vdservice can be
-# Stopped on its very first boot despite StartType Automatic, because it starts before the
-# QXL/virtio-serial channel is fully up. Nudge it rather than leaving it to chance - a real,
-# already-diagnosed benign race, not a new defect to investigate each time.
-\$vd = Get-Service vdservice -ErrorAction SilentlyContinue
-if (\$vd -and \$vd.Status -ne 'Running') {
-  Start-Service vdservice
+\$serOk = \$null; \$agent = \$null
+foreach (\$i in 1..20) {
+  \$serOk = @(Get-PnpDevice -PresentOnly | Where-Object { \$_.InstanceId -match 'VEN_1AF4&DEV_10(03|43)' -and \$_.Status -eq 'OK' })
+  \$agent = Get-Process vdagent -ErrorAction SilentlyContinue
+  if (\$serOk.Count -gt 0 -and \$agent) { break }
   Start-Sleep -Seconds 3
-  \$vd = Get-Service vdservice
 }
-if (-not \$vd -or \$vd.Status -ne 'Running') { throw \"SPICE VDAgent service not Running after nudge (got: \$(\$vd.Status))\" }
+if (\$serOk.Count -eq 0) { throw 'virtio-serial device not Status:OK - vioser did not bind' }
+if (-not \$agent) { throw \"no vdagent process after 60s (vdservice: \$((Get-Service vdservice).Status))\" }
 
-Write-Output \"NIC Up (\$(\$netUp[0].Name)), QXL OK, vdservice Running - all confirmed\"
+Write-Output \"NIC Up (\$(\$netUp[0].Name)), QXL OK, virtio-serial OK, vdagent running - all confirmed\"
 
 Set-Content -Path C:\virtio-spice-injected.marker -Value (Get-Date -Format o)
 "

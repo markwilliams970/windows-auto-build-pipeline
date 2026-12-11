@@ -595,7 +595,7 @@ VM's files are untouched. libvirt is replaced by a stand-in; the fixed command h
 
 # Open finding: the SPICE agent does not stay running (2026-12-11)
 
-**Status: root cause confirmed by experiment (see the end of this section); fix designed, not yet implemented.**
+**Status: fixed and confirmed on Server 2022 (2026-12-11). Server 2019, Server 2025 and Windows 11 not yet built with the fix.**
 
 ## Symptom
 
@@ -678,19 +678,37 @@ Conclusions:
    a reliable signal and is available as soon as WinRM answers.
 4. **"Desktop: Winlogon" in `vdagent.log` is normal** until someone signs in; the agent connects regardless.
 
-## Fix (designed, not implemented)
+## Fix (2026-12-11)
 
-1. Stage 1: `pnputil /add-driver <virtio-win>:\vioserial\<subfolder>\amd64\vioser.inf /install`, next to the existing
-   `vioscsi` and `qxldod` lines. No new device is needed in Stage 1.
-2. Stage 2: replace the start-and-wait-3-seconds check with: the virtio-serial device is `OK`, and a `vdagent` process
-   exists (retry for up to about 60 s). Remove the "start-order race" comment.
-3. `windows-pipeline verify`: check the same two things, not only the service state.
-4. Mind the length limit on WinRM commands (`assert_winrm_ps_budget`) when adding to Stage 2.
+1. **Stage 1** (`inject-virtio-spice.sh`): `pnputil /add-driver <virtio-win>:\vioserial\<subfolder>\amd64\vioser.inf
+   /install`, before `spice-guest-tools`. No serial device is added to Stage 1.
+2. **Stage 2**: the old start-and-wait-3-seconds check and its "start-order race" comment are gone. The check now
+   requires a present virtio-serial device (`DEV_1003` or `DEV_1043`) with status OK and a `vdagent` process, retrying
+   every 3 s for up to 60 s.
+3. **`windows-pipeline verify`**: `vdservice_running` is replaced by `virtio_serial_ok` and `spice_agent_running`
+   (`tests/test_verify_virtio.py`).
 
-The test scripts are kept in the session scratchpad only; they are not part of the repository.
+WinRM payload sizes after the change, measured from the script itself for each OS: Stage 1 about 6,230 encoded
+characters (Windows 11: 6,640) and Stage 2 about 7,130, against the 7,800 budget. Stage 2 has little room left.
+
+## Verification of the fix
+
+| Check | Result |
+|---|---|
+| Unit tests | 137 pass, 4 new |
+| New Stage 2 check and `verify` on an overlay of an unfixed build | both fail: "virtio-serial device not Status:OK", `vdagent` absent |
+| Same overlay after staging `vioser` and rebooting | both pass; the check passes within 9 s |
+| Full build, `windows-pipeline create server2022` (`win2022prod-20261211-1218-2a437704`) | "vioser staged"; Stage 2 "virtio-serial OK, vdagent running - all confirmed"; completed |
+| `register-vm`, `start`, `verify` | every check passes except `datadog-agent`, left out on purpose (no `DD_API_KEY`) |
+| Headless SPICE client on libvirt's port | `agent-connected` True; a resize request changed the screen from 1024x768 to 1280x800 |
+
+Clipboard copying was not repeated on the built VM: it waits at the sign-in screen, and copying needs a signed-in
+session. Both directions were shown on the overlay in the experiments above, with the same driver.
 
 ## Still to check
 
-- Server 2019, Server 2025 and Windows 11 were not tested. They use the same installer and the same check, and the
-  pinned ISO has `vioserial` for each (`2k19` is identical to `2k22`; `2k25` is identical to `w11`).
+- Server 2019, Server 2025 and Windows 11 have not been built with the fix. They run the same code, and the pinned
+  ISO has `vioserial` for each (`2k19` is identical to `2k22`; `2k25` is identical to `w11`).
+- VMs built before the fix, such as `win2025app`, still have the fault. Running `pnputil /add-driver ... vioser.inf
+  /install` on them is enough, as the experiments show.
 - Whether the refused Balloon and viorng drivers matter. Nothing in this project is known to need them.

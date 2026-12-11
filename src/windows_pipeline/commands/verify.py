@@ -20,8 +20,8 @@ aggregate the way a framework's own report would, without the framework.
   SELECT 1) - not gated on services.yaml, since verify may run long after
   build time against a VM whose provisioning history isn't in front of it.
 - virtio: the same Stage 2 checks inject-virtio-spice.sh's own live-verify
-  already performs (disk online, VirtIO NIC up, QXL display OK, vdservice
-  running) - copied, not reinvented.
+  already performs (disk online, VirtIO NIC up, QXL display OK, virtio-serial
+  OK and a vdagent process present) - copied, not reinvented.
 - tools: the same registry DetectPattern scan install-tools.ps1's own
   Get-ToolStatus uses (copied directly, kept in sync via the comment below -
   re-invoking install-tools.ps1 itself isn't an option here since it's only
@@ -168,23 +168,28 @@ def _check_virtio(session) -> list[CheckResult]:
         "Select-Object -First 1).Status; "
         "$qxl = (Get-PnpDevice -Class Display | Where-Object { $_.FriendlyName -like 'Red Hat QXL*' } | "
         "Select-Object -First 1).Status; "
-        "$vd = (Get-Service vdservice -ErrorAction SilentlyContinue).Status; "
-        "\"$disk|$nic|$qxl|$vd\"",
+        "$ser = @(Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match 'VEN_1AF4&DEV_10(03|43)' } | "
+        "ForEach-Object Status) -join ','; "
+        "$agent = [bool](Get-Process vdagent -ErrorAction SilentlyContinue); "
+        "\"$disk|$nic|$qxl|$ser|$agent\"",
     )
-    # Same class of bug fixed in _check_roles: Get-Service vdservice -ErrorAction
-    # SilentlyContinue on a possibly-missing service can leave pywinrm reporting a
+    # Same class of bug fixed in _check_roles: Get-Process vdagent -ErrorAction
+    # SilentlyContinue on a missing process can leave pywinrm reporting a
     # non-zero status_code with fully valid stdout - trust the parsed output, only
     # fall back to returncode/stderr when stdout is actually empty.
     raw = r.stdout.decode(errors="replace").strip()
     if not raw:
         return [CheckResult("virtio", False, r.stderr.decode(errors="replace").strip() or "no output")]
     parts = raw.split("|")
-    disk, nic, qxl, vd = (parts + ["?"] * 4)[:4]
+    disk, nic, qxl, ser, agent = (parts + ["?"] * 5)[:5]
     return [
         CheckResult("disk_online", disk == "Online", f"Get-Disk -Number 0 -> {disk}"),
         CheckResult("nic_up", nic == "Up", f"VirtIO NIC -> {nic}"),
         CheckResult("qxl_ok", qxl == "OK", f"QXL display -> {qxl}"),
-        CheckResult("vdservice_running", vd == "Running", f"vdservice -> {vd}"),
+        # Not vdservice's state: it reads Running for ~40s while failing to start its agent
+        # (PHASE5_ENGINEERING_LOG.md, "Open finding: the SPICE agent does not stay running").
+        CheckResult("virtio_serial_ok", "OK" in ser.split(","), f"virtio-serial device -> {ser or 'none'}"),
+        CheckResult("spice_agent_running", agent == "True", f"vdagent process -> {'present' if agent == 'True' else 'absent'}"),
     ]
 
 

@@ -73,11 +73,12 @@ stale here.
   Server 2022/2025) is already in place and will keep gathering real timing data on every future
   Server 2019 `ad-ds` build with no further effort - see `project_documentation/PHASE3_ENGINEERING_LOG.md`'s Phase E
   sessions (2026-09-02) for the full trail.
-- **The SPICE agent (`vdservice`) stops shortly after boot, and the build's own check misses it (found
-  2026-12-11).** Windows refuses the virtio-serial driver that `spice-guest-tools` tries to install silently
-  (publisher not trusted). Confirmed on Server 2022; the same symptom is recorded for a Server 2025 VM. Clipboard
-  and screen resizing are affected; disk, network and display are not. Diagnosis and suggested fix:
-  `project_documentation/PHASE5_ENGINEERING_LOG.md`, "Open finding: the SPICE agent does not stay running".
+- **SPICE agent fix not yet confirmed on Server 2019, Server 2025 or Windows 11.** Builds before 2026-12-11 had no
+  working SPICE agent (no clipboard or resizing), because Windows refused the virtio-serial driver that
+  `spice-guest-tools` installs silently. `inject-virtio-spice.sh` now installs `vioser` from the pinned virtio-win
+  ISO and checks for a running agent; confirmed by a full Server 2022 build. VMs built earlier, such as
+  `win2025app`, still have the fault. See `project_documentation/PHASE5_ENGINEERING_LOG.md`, "Open finding: the
+  SPICE agent does not stay running".
 
 Previously resolved: the pinned VirtIO ISO, deleted from the shared cache by the sibling's `build.sh` on
 2026-09-05, was restored to `../iso_cache/pinned/` on 2026-12-11 and confirmed by a full Server 2022 build the same day. See
